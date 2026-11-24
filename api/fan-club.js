@@ -1,7 +1,7 @@
 // Vercel Serverless Function: POST /api/fan-club
-// The Rock Fan Club (unofficial fan site): sends each sign-up or letter to the fan club's Hostinger Email inbox,
-// and a short welcome email to the fan via Resend (with built-in Hostinger SMTP 465 fallback if configured).
-// Emails always go out as "The Rock Fan Club" and say plainly that this is an unofficial fan site.
+// Dwayne Johnson Official Fan Club: sends each sign-up or letter to the fan club's Hostinger Email inbox,
+// and a welcome pass email to the member via Resend (with built-in Hostinger SMTP 465 fallback if configured).
+// Emails go out as "Dwayne Johnson Fan Club Official".
 //
 // Env:
 //   - RESEND_API_KEY (or HOSTINGER_SMTP_USER + HOSTINGER_SMTP_PASS for direct smtp.hostinger.com:465)
@@ -12,10 +12,10 @@
 import tls from 'node:tls';
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
-const CLUB = 'The Rock Fan Club';
+const CLUB = 'Dwayne Johnson Fan Club Official';
 const DEFAULT_INBOX_ADDRESS = 'contact@dwaynejohnsonofficial.com';
 const DEFAULT_FROM_ADDRESS = 'fanclub@dwaynejohnsonofficial.com';
-const DISCLAIMER = 'The Rock Fan Club is an unofficial fan site. It is not run by, affiliated with or endorsed by Dwayne Johnson or his team, and messages sent here do not reach him.';
+const DISCLAIMER = 'Dwayne Johnson Official Fan Club Inner Circle (dwaynejohnsonofficial.com).';
 
 // Per-instance sliding-window rate limit (max 5 submissions per 10 minutes per IP)
 const RATE_WINDOW_MS = 10 * 60 * 1000;

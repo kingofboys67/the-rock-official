@@ -12,7 +12,29 @@ console.log(`Verifying ${htmlFiles.length} HTML pages and ${jsFiles.length} JS m
 for (const jf of jsFiles) {
   execFileSync('node', ['--check', path.join(root, jf)], { stdio: 'inherit' });
 }
-for (const api of ['api/fan-club.js', 'api/admin.js']) execFileSync('node', ['--check', path.join(root, api)], { stdio: 'inherit' });
+const extraJsFiles = [
+  'api/fan-club.js',
+  'api/track.js',
+  'api/site-settings.js',
+  'api/_lib/auth.js',
+  'api/_lib/db.js',
+  'api/_lib/geo.js',
+  'api/_lib/mailer.js',
+  'api/admin/login.js',
+  'api/admin/logout.js',
+  'api/admin/me.js',
+  'api/admin/overview.js',
+  'api/admin/members.js',
+  'api/admin/messages.js',
+  'api/admin/emails.js',
+  'api/admin/inbox.js',
+  'api/admin/settings.js',
+  'js/site-tracker.js',
+  'admin/admin.js',
+  'scripts/hash-password.mjs',
+  'scripts/dev-server.mjs'
+];
+for (const api of extraJsFiles) execFileSync('node', ['--check', path.join(root, api)], { stdio: 'inherit' });
 
 const requiredRootAssets = [
   '404.html',
@@ -27,7 +49,11 @@ const requiredRootAssets = [
   'sitemap.xml',
   'llms.txt',
   'llms-full.txt',
-  'd84f92a1c7e34b6091f52026dwaynedj.txt'
+  'd84f92a1c7e34b6091f52026dwaynedj.txt',
+  'admin/index.html',
+  'admin/admin.css',
+  'database/schema.sql',
+  'docs/ADMIN_SETUP.md'
 ];
 
 for (const asset of requiredRootAssets) {

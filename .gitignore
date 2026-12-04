@@ -10,5 +10,6 @@ media/video/
 media/about/src/
 /eras/
 /scripts/.bin/
+.local-admin-db.json
 
 .env*

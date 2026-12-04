@@ -164,7 +164,7 @@
       </div>
       <div class="fanclub-row">
         <label class="fanclub-field"><span>Phone Number *</span>
-          <input name="phone" id="fan-phone" type="tel" maxlength="32" autocomplete="tel" placeholder="+1 (555) 234-5678" required></label>
+          <input name="phone" id="fan-phone" type="tel" inputmode="tel" minlength="7" maxlength="30" pattern="[+]?[0-9\s\-().]{7,30}" autocomplete="tel" placeholder="+1 (555) 234-5678" required aria-required="true"></label>
         <label class="fanclub-field"><span>Country / City *</span>
           <input name="city" maxlength="40" autocomplete="address-level2" placeholder="Honolulu, USA" required></label>
       </div>
@@ -313,5 +313,6 @@
 <script src="card.js"></script>
 <script src="fanclub.js"></script>
 <script src="nav.js"></script>
+<script src="js/site-tracker.js" defer></script>
 </body>
 </html>

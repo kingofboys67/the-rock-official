@@ -136,6 +136,31 @@
   renderCard();
 
   if (!form) return;
+  const isValidPhone = v => {
+    const s = String(v || '').trim();
+    if (!s || !/^[+]?[\d\s\-().]{7,30}$/.test(s)) return false;
+    const digits = s.replace(/\D/g, '');
+    return digits.length >= 7 && digits.length <= 15;
+  };
+  if (form.phone) {
+    form.phone.addEventListener('input', () => {
+      const val = form.phone.value.trim();
+      if (!val) {
+        form.phone.setCustomValidity('Phone Number is required.');
+      } else if (!isValidPhone(val)) {
+        form.phone.setCustomValidity('Enter a valid phone number with at least 7 digits.');
+      } else {
+        form.phone.setCustomValidity('');
+        if (/phone number/i.test(errEl.textContent)) errEl.textContent = '';
+      }
+    });
+    form.phone.addEventListener('blur', () => {
+      const val = form.phone.value.trim();
+      if (val && !isValidPhone(val)) {
+        errEl.textContent = 'Please enter a valid Phone Number (at least 7 digits, e.g. +1 (555) 234-5678).';
+      }
+    });
+  }
   form.addEventListener('input', renderCard);
   form.addEventListener('change', renderCard);
 
@@ -164,8 +189,13 @@
       return;
     }
     if (!phone) {
-      errEl.textContent = 'Please enter your Phone Number.';
-      form.phone.focus();
+      errEl.textContent = 'Phone Number is strictly required to join the Fan Club.';
+      form.phone?.focus();
+      return;
+    }
+    if (!isValidPhone(phone)) {
+      errEl.textContent = 'Please enter a valid Phone Number (at least 7 digits; supports + country codes, spaces, dashes, and parentheses).';
+      form.phone?.focus();
       return;
     }
     if (!country) {

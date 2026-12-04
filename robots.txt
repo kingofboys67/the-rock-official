@@ -1,6 +1,8 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /api/admin
+Disallow: /admin
 Disallow: /admin/
 
 User-agent: Googlebot

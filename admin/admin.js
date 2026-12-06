@@ -430,23 +430,25 @@
         const selCountry = m.selected_country || m.country || '';
         const tel = phoneHref(m.phone);
         const phoneHtml = tel
-          ? `<a class="tel-link mono" href="${esc(tel)}" data-no-drawer="1">${esc(m.phone)}</a>`
+          ? `<span class="phone-cell"><a class="tel-link mono" href="${esc(tel)}" data-no-drawer="1">${esc(m.phone)}</a><button type="button" class="copy-phone-btn" data-copy-phone="${esc(m.phone)}" data-no-drawer="1" title="Copy phone number">Copy</button></span>`
           : '<span class="cell-sub">—</span>';
-        const locHtml = geoLoc
-          ? `<div class="cell-primary">${esc(geoLoc)}</div>${selCountry && selCountry.toLowerCase() !== geoLoc.toLowerCase() ? `<div class="cell-sub">Selected: ${esc(selCountry)}</div>` : ''}`
-          : `<div>${esc(selCountry || 'Unknown')}</div>`;
+        const ageHtml = m.age != null && m.age !== '' ? `<strong>${esc(m.age)}</strong>` : '<span class="cell-sub">—</span>';
+        const locHtml = selCountry
+          ? `<div class="cell-primary">${esc(selCountry)}</div>${geoLoc && geoLoc.toLowerCase() !== selCountry.toLowerCase() ? `<div class="cell-sub">IP: ${esc(geoLoc)}</div>` : ''}`
+          : `<div>${esc(geoLoc || 'Unknown')}</div>`;
         return `
         <tr class="clickable" data-member-id="${esc(m.id)}">
           <td><div class="cell-primary">${esc(m.full_name)}</div>${m.admin_notes ? '<div class="cell-sub">📝 Has admin note</div>' : ''}</td>
           <td>${phoneHtml}</td>
           <td>${esc(m.email)}</td>
+          <td>${ageHtml}</td>
           <td>${locHtml}</td>
           <td class="mono">${esc(m.member_code)}</td>
           <td><span class="badge ${esc(m.status)}">${esc(m.status)}</span></td>
           <td style="white-space:nowrap">${esc(formatTime(m.created_at))}</td>
         </tr>`;
       }).join('')
-      : '<tr><td colspan="7" class="cell-sub">No Fan Club members match the current filters.</td></tr>';
+      : '<tr><td colspan="8" class="cell-sub">No Fan Club members match the current filters.</td></tr>';
   }
 
   function openMemberDrawer(member) {
@@ -455,8 +457,9 @@
     $('#drawerMemberName').textContent = member.full_name;
     const tel = phoneHref(member.phone);
     $('#drawerPhone').innerHTML = tel
-      ? `<a class="tel-link mono" href="${esc(tel)}">📞 ${esc(member.phone)}</a>`
+      ? `<span class="phone-cell"><a class="tel-link mono" href="${esc(tel)}">📞 ${esc(member.phone)}</a><button type="button" class="copy-phone-btn" data-copy-phone="${esc(member.phone)}">Copy</button></span>`
       : '—';
+    $('#drawerAge').textContent = member.age != null && member.age !== '' ? `${member.age} years old` : '—';
     $('#drawerEmail').textContent = member.email;
     $('#drawerSignupLocation').textContent = formatMemberLocation(member) || 'Not detected';
     $('#drawerCountry').textContent = member.selected_country || member.country || '—';
@@ -729,6 +732,32 @@
 
   $('#exportMembersBtn').addEventListener('click', () => {
     window.location.href = `/api/admin/members?${buildMembersQueryString({ format: 'csv' })}`;
+  });
+
+  // Global one-click Copy Phone convenience (works in Members table + Detail Drawer)
+  document.addEventListener('click', async e => {
+    const copyBtn = e.target.closest('[data-copy-phone]');
+    if (!copyBtn) return;
+    e.stopPropagation();
+    const num = copyBtn.dataset.copyPhone || '';
+    if (!num) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(num);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = num;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      toast(`Copied phone: ${num}`);
+    } catch {
+      toast('Could not copy phone number.', true);
+    }
   });
 
   $('#membersTbody').addEventListener('click', e => {

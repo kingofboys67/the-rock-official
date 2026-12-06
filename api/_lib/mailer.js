@@ -47,6 +47,7 @@ export function buildAdminHostingerEmailHtml({
   fullName,
   email,
   phone,
+  age,
   country,
   signupLocation,
   deviceType,
@@ -61,9 +62,10 @@ export function buildAdminHostingerEmailHtml({
     ['Member ID', `#${applicationId}${memberNumber ? ` (Card No. ${memberNumber})` : ''}`],
     ['Submission Type', submissionType],
     ['Full Name', fullName],
-    ['Phone Number (Compulsory)', phone || '—', true],
     ['Email Address', email],
-    ['Selected Country / City', country || '—'],
+    ['Phone Number (Compulsory)', phone || '—', true],
+    ['Age', age != null && age !== '' ? `${age} years old` : '—'],
+    ['Location (Where From)', country || '—'],
     ['Detected Signup Location', signupLocation || '—'],
     ['Device Type', deviceType || '—'],
     ['Instagram / Social Handle', instagram || '—'],
@@ -134,12 +136,19 @@ export function buildAdminHostingerEmailHtml({
 </html>`;
 }
 
-export function buildApplicantCanvaEmailHtml({ applicationId, fullName, firstName, phone, country, favoriteEra, submissionType }) {
+export function buildApplicantCanvaEmailHtml({ applicationId, fullName, firstName, email, phone, age, country, favoriteEra, submissionType }) {
   const isLetter = /letter/i.test(submissionType || '');
   const url = getSiteUrl() || 'https://dwaynejohnsonofficial.com';
   const lead = isLetter
     ? 'Thanks for writing to the fan club. Your letter arrived, and if you asked a question we’ll reply to this email address.'
     : 'You’re in. Welcome to the Official Fan Club Inner Circle. We’ll send you exclusive dispatches and updates, and you can manage your membership any time.';
+  const profileLine = [
+    `#${applicationId}`,
+    country ? country : '',
+    age != null && age !== '' ? `Age ${age}` : '',
+    phone ? phone : '',
+    favoriteEra ? `Favourite: ${favoriteEra}` : ''
+  ].filter(Boolean).join(' · ');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -163,9 +172,10 @@ export function buildApplicantCanvaEmailHtml({ applicationId, fullName, firstNam
         <tr><td style="padding:20px 32px 8px 32px;">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#1E2019;border:2px solid #D4FF00;border-radius:14px;">
             <tr><td style="padding:18px 20px;">
-              <div style="font-size:10px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#8E947E;">MEMBER</div>
+              <div style="font-size:10px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#8E947E;">OFFICIAL MEMBER PASS</div>
               <div style="margin-top:4px;font-size:20px;font-weight:900;text-transform:uppercase;color:#F7F7F2;">${escapeHtml(fullName)}</div>
-              <div style="margin-top:12px;font-size:13px;color:#C8CCBA;">#${escapeHtml(applicationId)}${country ? ` · ${escapeHtml(country)}` : ''}${phone ? ` · ${escapeHtml(phone)}` : ''}${favoriteEra ? ` · Favourite: ${escapeHtml(favoriteEra)}` : ''}</div>
+              ${email ? `<div style="margin-top:6px;font-size:12px;color:#A7AC96;">${escapeHtml(email)}</div>` : ''}
+              <div style="margin-top:10px;font-size:13px;color:#C8CCBA;">${escapeHtml(profileLine)}</div>
             </td></tr>
           </table>
         </td></tr>`}

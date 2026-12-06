@@ -63,11 +63,38 @@ function resolveAllowedOrigin(reqOrigin) {
 
 const clip = (v, n) => String(v ?? '').trim().slice(0, n);
 
-export function isValidPhoneNumber(phone) {
+const FAKE_SUBSCRIBERS = new Set([
+  '0000000', '00000000', '000000000', '0000000000',
+  '1111111', '11111111', '1111111111',
+  '1234567', '12345678', '123456789', '1234567890',
+  '0123456', '01234567', '012345678', '0123456789',
+  '9876543', '98765432', '987654321', '9876543210',
+  '5555555', '5555555555', '9999999', '9999999999'
+]);
+
+export function normalizeAndValidatePhone(phone) {
   const s = String(phone || '').trim();
-  if (!s || !/^[+]?[\d\s\-().]{7,30}$/.test(s)) return false;
+  if (!s || !/^[+]?[\d\s\-().]{7,30}$/.test(s)) return { ok: false, e164: '' };
   const digits = s.replace(/\D/g, '');
-  return digits.length >= 7 && digits.length <= 15;
+  if (digits.length < 7 || digits.length > 15) return { ok: false, e164: '' };
+  // Check both full digits and trailing local digits against obvious placeholder fakes
+  const tail7 = digits.slice(-7);
+  const tail10 = digits.length >= 10 ? digits.slice(-10) : digits;
+  if (
+    /^(\d)\1+$/.test(digits) ||
+    /^(\d)\1+$/.test(tail7) ||
+    FAKE_SUBSCRIBERS.has(digits) ||
+    FAKE_SUBSCRIBERS.has(tail7) ||
+    FAKE_SUBSCRIBERS.has(tail10)
+  ) {
+    return { ok: false, e164: '' };
+  }
+  const e164 = s.startsWith('+') ? `+${digits}` : `+${digits}`;
+  return { ok: true, e164 };
+}
+
+export function isValidPhoneNumber(phone) {
+  return normalizeAndValidatePhone(phone).ok;
 }
 
 function generateApplicationId(seedNumber) {
@@ -117,8 +144,10 @@ export default async function handler(req, res) {
 
   const fullName = clip(body.fullName || body.name, 60);
   const email = clip(body.email, 120);
-  const phone = clip(body.phone || body.tel || body.phoneNumber, 40);
-  const country = clip(body.country || body.city || body.from, 60);
+  const rawPhone = clip(body.phone || body.tel || body.phoneNumber, 40);
+  const ageRaw = body.age !== undefined && body.age !== null ? String(body.age).trim() : '';
+  const ageNum = ageRaw !== '' ? Number(ageRaw) : NaN;
+  const country = clip(body.location || body.country || body.city || body.from, 80);
   const instagram = clip(body.instagram || body.social, 50);
   const favoriteEra = clip(body.favoriteEra || body.favouriteMovie || body.movie || body.topic, 80);
   const message = clip(body.message || body.note, 4000);
@@ -128,25 +157,40 @@ export default async function handler(req, res) {
   const memberNumber = clip(body.memberNumber, 20);
   const isLetter = /letter/i.test(submissionType);
 
-  if (!fullName) {
-    return res.status(400).json({ ok: false, error: 'Full Name is required.' });
+  if (!fullName || fullName.length < 2) {
+    return res.status(400).json({ ok: false, error: 'Full Name (at least 2 characters) is required.' });
   }
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
     return res.status(400).json({ ok: false, error: 'A valid Email Address is required.' });
   }
-  // Strictly compulsory Phone Number enforcement on all Fan Club signups
+
+  let phone = rawPhone;
+  let age = null;
+
+  // Strictly enforce all 5 mandatory fields on Fan Club sign-ups
   if (!isLetter) {
-    if (!phone) {
-      return res.status(400).json({ ok: false, error: 'Phone Number is strictly required to join the Fan Club.' });
-    }
-    if (!isValidPhoneNumber(phone)) {
+    const phoneCheck = normalizeAndValidatePhone(rawPhone);
+    if (!phoneCheck.ok) {
       return res.status(400).json({
         ok: false,
-        error: 'Please enter a valid Phone Number (at least 7 digits; international + codes, spaces, dashes, and parentheses are allowed).'
+        error: 'A valid phone number is required to complete Fan Club registration'
       });
     }
-    if (!country) {
-      return res.status(400).json({ ok: false, error: 'Country / City is required.' });
+    phone = phoneCheck.e164;
+
+    if (!Number.isInteger(ageNum) || ageNum < 13 || ageNum > 120) {
+      return res.status(400).json({
+        ok: false,
+        error: 'A valid Age (13 to 120) is required to complete Fan Club registration.'
+      });
+    }
+    age = ageNum;
+
+    if (!country || country.length < 2) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Location (City & Country) is required to complete Fan Club registration.'
+      });
     }
   }
 
@@ -192,6 +236,8 @@ export default async function handler(req, res) {
           full_name: fullName,
           email,
           phone,
+          age,
+          location: country,
           country,
           selected_country: country,
           signup_city: geo.city,
@@ -220,6 +266,7 @@ export default async function handler(req, res) {
     fullName,
     email,
     phone,
+    age,
     country,
     signupLocation,
     deviceType: geo.device_type,
@@ -234,7 +281,9 @@ export default async function handler(req, res) {
     applicationId,
     fullName,
     firstName,
+    email,
     phone,
+    age,
     country,
     instagram,
     favoriteEra,
@@ -329,6 +378,8 @@ export default async function handler(req, res) {
       firstName,
       email,
       phone,
+      age,
+      location: country,
       country,
       signupLocation,
       instagram,

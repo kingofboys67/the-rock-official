@@ -184,15 +184,19 @@ export async function pingDatabase() {
 }
 
 export async function createMember(input) {
-  const selectedCountry = String(input.selected_country || input.country || '').slice(0, 100);
+  const selectedCountry = String(input.selected_country || input.location || input.country || '').slice(0, 100);
   const signupCity = String(input.signup_city || '').slice(0, 100);
   const signupRegion = String(input.signup_region || '').slice(0, 100);
   const signupCountry = String(input.signup_country || input.ip_country || '').slice(0, 80);
+  const parsedAge = input.age != null && input.age !== '' && Number.isFinite(Number(input.age))
+    ? Math.trunc(Number(input.age))
+    : null;
   const data = {
     member_code: String(input.member_code || '').slice(0, 40),
     full_name: String(input.full_name || '').slice(0, 120),
     email: String(input.email || '').slice(0, 180),
     phone: String(input.phone || '').slice(0, 50),
+    age: parsedAge,
     country: selectedCountry,
     selected_country: selectedCountry,
     signup_city: signupCity,
@@ -214,15 +218,16 @@ export async function createMember(input) {
     await ensurePgSchema(pool);
     const r = await pool.query(
       `INSERT INTO members (
-         member_code, full_name, email, phone, country, selected_country,
+         member_code, full_name, email, phone, age, country, selected_country,
          signup_city, signup_region, signup_country, device_type, referrer,
          instagram, favorite_movie, card_style, note, status, admin_notes, ip_country
        )
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
        ON CONFLICT (member_code) DO UPDATE SET
          full_name = EXCLUDED.full_name,
          email = EXCLUDED.email,
          phone = EXCLUDED.phone,
+         age = COALESCE(EXCLUDED.age, members.age),
          country = EXCLUDED.country,
          selected_country = EXCLUDED.selected_country,
          signup_city = COALESCE(NULLIF(EXCLUDED.signup_city, ''), members.signup_city),
@@ -236,7 +241,7 @@ export async function createMember(input) {
          note = EXCLUDED.note
        RETURNING *`,
       [
-        data.member_code, data.full_name, data.email, data.phone, data.country, data.selected_country,
+        data.member_code, data.full_name, data.email, data.phone, data.age, data.country, data.selected_country,
         data.signup_city, data.signup_region, data.signup_country, data.device_type, data.referrer,
         data.instagram, data.favorite_movie, data.card_style, data.note, data.status, data.admin_notes, data.ip_country
       ]
@@ -252,6 +257,7 @@ export async function createMember(input) {
       full_name: data.full_name,
       email: data.email,
       phone: data.phone,
+      age: data.age ?? existing.age ?? null,
       country: data.country,
       selected_country: data.selected_country,
       signup_city: data.signup_city || existing.signup_city || '',
@@ -291,6 +297,7 @@ export async function listMembers({
   const safeSortCols = {
     full_name: 'full_name',
     email: 'email',
+    age: 'age',
     country: 'country',
     member_code: 'member_code',
     favorite_movie: 'favorite_movie',

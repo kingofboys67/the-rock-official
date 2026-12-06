@@ -184,6 +184,20 @@
 .fanclub-inner-field input:focus,.fanclub-inner-field select:focus,.fanclub-inner-field textarea:focus{
   border-color:var(--lime);box-shadow:0 0 0 2px rgba(212,255,0,.22)
 }
+/* International phone dial-code combo + high-contrast inline field validation */
+.fanclub-phone-combo{display:grid;grid-template-columns:minmax(96px,112px) minmax(0,1fr);gap:8px;align-items:stretch}
+.fanclub-phone-combo select{padding-left:10px;padding-right:6px;font-weight:700;cursor:pointer}
+.fanclub-field .fanclub-phone-combo{gap:10px}
+.fanclub-field .fanclub-phone-combo select{font-size:15px;padding:8px 0}
+.field-err{display:block;min-height:0;font-size:12px;font-weight:700;line-height:1.35;margin-top:2px;color:#ff8674}
+.field-err:empty{display:none}
+.fanclub-join .field-err{color:#b42318}
+.fanclub-inner-field input.is-invalid,.fanclub-inner-field select.is-invalid{border-color:#ff6b57!important;box-shadow:0 0 0 2px rgba(255,107,87,.25)!important}
+.fanclub-field input.is-invalid,.fanclub-field select.is-invalid{border-color:#b42318!important;box-shadow:0 2px 0 #b42318!important}
+@media(max-width:640px){
+  .fanclub-inner-grid{grid-template-columns:1fr}
+  .fanclub-phone-combo{grid-template-columns:104px minmax(0,1fr)}
+}
 .fanclub-inner-error{min-height:18px;margin:-4px 0;font-size:13px;font-weight:700;color:#D4FF00}
 .fanclub-inner-styles{border:0;padding:0;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .fanclub-inner-styles legend{width:100%;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--off1);margin-bottom:6px}

@@ -1,11 +1,48 @@
-// fanclub.html: the membership card and fan club sign-up (unofficial fan site).
-// Drawn on a canvas so the preview and the downloaded PNG are the same image.
-// Submitting delivers the applicant's data to Hostinger Email + sends the Canva-style Resend auto-reply via /api/fan-club.
+// fanclub.html: Dedicated Fan Club registration studio + downloadable VIP membership card.
+// Strictly enforces all 5 mandatory registration fields (Full Name, Email, International Phone Number,
+// Age 13–120, and Location) with real-time inline validation before posting to /api/fan-club.
 (async () => {
   const $ = s => document.querySelector(s);
   const form = $('#joinForm'), canvas = $('#card'), err = $('#joinError');
   const passBox = $('#joinCanvaPass');
   const KEY = 'rockFanClubMember';
+
+  const FAKE_SUBSCRIBERS = new Set([
+    '0000000', '00000000', '000000000', '0000000000',
+    '1111111', '11111111', '1111111111',
+    '1234567', '12345678', '123456789', '1234567890',
+    '0123456', '01234567', '012345678', '0123456789',
+    '9876543', '98765432', '987654321', '9876543210',
+    '5555555', '5555555555', '9999999', '9999999999'
+  ]);
+
+  function normalizeAndValidatePhone(rawPhone, dialCode) {
+    const raw = String(rawPhone || '').trim();
+    if (!raw || !/^[+]?[\d\s\-().]+$/.test(raw)) return { ok: false, e164: '' };
+    let e164 = '';
+    let subscriberDigits = '';
+    if (raw.startsWith('+')) {
+      const digits = raw.replace(/\D/g, '');
+      if (digits.length < 7 || digits.length > 15) return { ok: false, e164: '' };
+      e164 = `+${digits}`;
+      subscriberDigits = digits;
+    } else {
+      const codeDigits = String(dialCode || '').replace(/\D/g, '');
+      let localDigits = raw.replace(/\D/g, '');
+      if (codeDigits && codeDigits !== '1' && localDigits.startsWith('0') && localDigits.length >= 8) {
+        localDigits = localDigits.slice(1);
+      }
+      if (localDigits.length < 7) return { ok: false, e164: '' };
+      const fullDigits = codeDigits ? `${codeDigits}${localDigits}` : localDigits;
+      if (fullDigits.length < 7 || fullDigits.length > 15) return { ok: false, e164: '' };
+      e164 = `+${fullDigits}`;
+      subscriberDigits = localDigits;
+    }
+    if (/^(\d)\1+$/.test(subscriberDigits) || FAKE_SUBSCRIBERS.has(subscriberDigits)) {
+      return { ok: false, e164: '' };
+    }
+    return { ok: true, e164 };
+  }
 
   // ---- saved member (if any)
   let member = null;
@@ -17,7 +54,7 @@
 
   // ---- card photo: cropped once to the card's portrait frame (2x), kept as a small JPEG
   let photo = null, photoData = '';
-  const PW = 392, PH = 472; // 196x236 on the card, at 2x
+  const PW = 392, PH = 472;
   const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
   async function setPhoto(src) {
     photoData = src || '';
@@ -57,7 +94,8 @@
     ...draft,
     name: form.name.value.trim(),
     phone: form.phone?.value.trim() || '',
-    city: form.city.value.trim(),
+    age: form.age?.value.trim() || '',
+    city: form.location?.value.trim() || '',
     instagram: form.instagram?.value.trim() || '',
     movie: form.movie.value,
     message: form.message?.value.trim() || '',
@@ -93,8 +131,9 @@
 
   if (member) {
     form.name.value = member.name || '';
-    if (form.phone) form.phone.value = member.phone || '';
-    form.city.value = member.city || '';
+    if (form.phone && member.phone) form.phone.value = member.phone;
+    if (form.age && member.age) form.age.value = member.age;
+    if (form.location) form.location.value = member.city || '';
     form.email.value = member.email || '';
     if (form.instagram) form.instagram.value = member.instagram || '';
     if (member.movie) form.movie.value = member.movie;
@@ -113,27 +152,64 @@
   });
   $('#photoRemove').onclick = async () => { await setPhoto(''); render(); };
 
-  const isValidPhone = v => {
-    const s = String(v || '').trim();
-    if (!s || !/^[+]?[\d\s\-().]{7,30}$/.test(s)) return false;
-    const digits = s.replace(/\D/g, '');
-    return digits.length >= 7 && digits.length <= 15;
-  };
-  if (form.phone) {
-    form.phone.addEventListener('input', () => {
-      const val = form.phone.value.trim();
-      if (!val) form.phone.setCustomValidity('Phone Number is required.');
-      else if (!isValidPhone(val)) form.phone.setCustomValidity('Enter a valid phone number with at least 7 digits.');
-      else {
-        form.phone.setCustomValidity('');
-        if (/phone number/i.test(err.textContent)) err.textContent = '';
-      }
+  function setFieldError(fieldName, message) {
+    const input = form.elements[fieldName];
+    const errNode = form.querySelector(`[data-err-for="${fieldName}"]`);
+    if (errNode) errNode.textContent = message || '';
+    if (input && input.classList) {
+      input.classList.toggle('is-invalid', Boolean(message));
+      input.setAttribute('aria-invalid', message ? 'true' : 'false');
+    }
+  }
+
+  function validateField(fieldName) {
+    if (fieldName === 'name') {
+      const v = form.name.value.trim();
+      const msg = v.length < 2 ? 'Please enter your Full Name (at least 2 characters).' : '';
+      setFieldError('name', msg);
+      return !msg;
+    }
+    if (fieldName === 'email') {
+      const v = form.email.value.trim();
+      const msg = (!v || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) ? 'Please enter a valid Email Address.' : '';
+      setFieldError('email', msg);
+      return !msg;
+    }
+    if (fieldName === 'phone') {
+      const res = normalizeAndValidatePhone(form.phone.value, form.dialCode?.value);
+      const msg = res.ok ? '' : 'A valid phone number is required to complete Fan Club registration';
+      setFieldError('phone', msg);
+      return res.ok;
+    }
+    if (fieldName === 'age') {
+      const raw = String(form.age.value || '').trim();
+      const n = Number(raw);
+      const ok = raw !== '' && Number.isInteger(n) && n >= 13 && n <= 120;
+      const msg = ok ? '' : 'Please enter a valid Age (13 to 120).';
+      setFieldError('age', msg);
+      return ok;
+    }
+    if (fieldName === 'location') {
+      const v = form.location.value.trim();
+      const msg = v.length < 2 ? 'Please enter your Location (City & Country).' : '';
+      setFieldError('location', msg);
+      return !msg;
+    }
+    return true;
+  }
+
+  const REQUIRED_FIELDS = ['name', 'email', 'phone', 'age', 'location'];
+  REQUIRED_FIELDS.forEach(name => {
+    const el = form.elements[name];
+    if (!el) return;
+    el.addEventListener('blur', () => validateField(name));
+    el.addEventListener('input', () => {
+      if (el.classList.contains('is-invalid')) validateField(name);
     });
-    form.phone.addEventListener('blur', () => {
-      const val = form.phone.value.trim();
-      if (val && !isValidPhone(val)) {
-        err.textContent = 'Please enter a valid Phone Number (at least 7 digits, e.g. +1 (555) 234-5678).';
-      }
+  });
+  if (form.dialCode) {
+    form.dialCode.addEventListener('change', () => {
+      if (form.phone?.value.trim()) validateField('phone');
     });
   }
 
@@ -145,24 +221,38 @@
   form.addEventListener('submit', async e => {
     e.preventDefault();
     err.textContent = '';
-    if (!form.name.value.trim()) { err.textContent = 'Please enter your Full Name.'; form.name.focus(); return; }
-    if (!form.email.value.trim() || !form.email.checkValidity()) { err.textContent = 'Please enter a valid Email Address.'; form.email.focus(); return; }
-    if (!form.phone || !form.phone.value.trim()) { err.textContent = 'Phone Number is strictly required to join the Fan Club.'; form.phone?.focus(); return; }
-    if (!isValidPhone(form.phone.value)) { err.textContent = 'Please enter a valid Phone Number (at least 7 digits; supports + country codes, spaces, dashes, and parentheses).'; form.phone.focus(); return; }
-    if (!form.city.value.trim()) { err.textContent = 'Please enter your Country / City.'; form.city.focus(); return; }
 
-    const next = { ...read(), email: form.email.value.trim() };
+    let firstInvalid = null;
+    for (const fieldName of REQUIRED_FIELDS) {
+      const valid = validateField(fieldName);
+      if (!valid && !firstInvalid) firstInvalid = form.elements[fieldName];
+    }
+    if (firstInvalid) {
+      err.textContent = firstInvalid.name === 'phone'
+        ? 'A valid phone number is required to complete Fan Club registration'
+        : 'Please complete all 5 required fields highlighted above to finish Fan Club registration.';
+      firstInvalid.focus();
+      return;
+    }
+
+    const phoneCheck = normalizeAndValidatePhone(form.phone.value, form.dialCode?.value);
+    const ageNum = Number(form.age.value.trim());
+    const location = form.location.value.trim();
+    const next = { ...read(), email: form.email.value.trim(), phone: phoneCheck.e164, age: ageNum, city: location };
     const btn = $('#joinSubmit'), label = btn.textContent;
     btn.disabled = true; btn.textContent = 'Submitting Application…';
     let appId = `RFC-2026-${String(next.number).slice(-4).padStart(4, '0')}`;
     try {
-      const res = await sendToInbox(`[New fan club member] ${next.name} — ${next.city}`, {
+      const res = await sendToInbox(`[New fan club member] ${next.name} — ${location}`, {
         submissionType: member ? 'Fan Club Membership Update' : 'Fan Club Membership',
         memberNumber: String(next.number).padStart(6, '0'),
+        name: next.name,
         fullName: next.name,
         email: next.email,
         phone: next.phone,
-        country: next.city,
+        age: ageNum,
+        location,
+        country: location,
         instagram: next.instagram,
         favoriteEra: next.movie,
         message: next.message,

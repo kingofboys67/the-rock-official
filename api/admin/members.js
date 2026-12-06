@@ -44,7 +44,7 @@ export default async function handler(req, res) {
       });
 
       if (format === 'csv') {
-        const headers = ['Member ID', 'Full Name', 'Phone', 'Email', 'Signup Location', 'Selected Country', 'Device', 'Referrer', 'Instagram', 'Favorite Film', 'Status', 'Admin Notes', 'Joined Date'];
+        const headers = ['Member ID', 'Full Name', 'Phone', 'Email', 'Age', 'Location', 'Detected Signup Location', 'Device', 'Referrer', 'Instagram', 'Favorite Film', 'Status', 'Admin Notes', 'Joined Date'];
         const lines = [
           headers.map(csvCell).join(','),
           ...result.members.map(m => {
@@ -54,8 +54,9 @@ export default async function handler(req, res) {
               m.full_name,
               m.phone,
               m.email,
-              loc || 'Unknown',
+              m.age != null ? m.age : '',
               m.selected_country || m.country,
+              loc || 'Unknown',
               m.device_type || 'Desktop',
               m.referrer || 'Direct',
               m.instagram,
@@ -104,8 +105,10 @@ export default async function handler(req, res) {
         applicationId: member.member_code,
         fullName: member.full_name,
         firstName,
+        email: member.email,
         phone: member.phone,
-        country: member.country,
+        age: member.age,
+        country: member.selected_country || member.country,
         favoriteEra: member.favorite_movie,
         submissionType: 'Fan Club Membership'
       });

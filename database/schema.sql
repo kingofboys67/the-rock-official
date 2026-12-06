@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS members (
   full_name         VARCHAR(120) NOT NULL,
   email             VARCHAR(180) NOT NULL,
   phone             VARCHAR(50) NOT NULL DEFAULT '',
+  age               INTEGER DEFAULT NULL,
   country           VARCHAR(100) DEFAULT '',
   selected_country  VARCHAR(100) DEFAULT '',
   signup_city       VARCHAR(100) DEFAULT '',
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS members (
 );
 
 -- Safe forward-migrations if upgrading an existing `members` table
+ALTER TABLE members ADD COLUMN IF NOT EXISTS age              INTEGER DEFAULT NULL;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS selected_country VARCHAR(100) DEFAULT '';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS signup_city      VARCHAR(100) DEFAULT '';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS signup_region    VARCHAR(100) DEFAULT '';

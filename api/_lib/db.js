@@ -361,7 +361,15 @@ export async function listMembers({
   }
 
   if (!isLocalFallbackAllowed()) {
-    throw new Error('Database not configured (set DATABASE_URL).');
+    return {
+      members: [],
+      total: 0,
+      page: pageNum,
+      limit: perPage,
+      totalPages: 1,
+      countries: [],
+      dbUnconfigured: true
+    };
   }
   const store = readLocalStore();
   const countries = [...new Set(store.members.map(m => m.country).filter(Boolean))].sort();
@@ -517,7 +525,7 @@ export async function listMessages({ filter = 'all', search = '' } = {}) {
     const unreadRes = await pool.query('SELECT COUNT(*)::int AS c FROM messages WHERE read_status = FALSE');
     return { messages: r.rows, unreadCount: unreadRes.rows[0]?.c || 0 };
   }
-  if (!isLocalFallbackAllowed()) throw new Error('Database not configured.');
+  if (!isLocalFallbackAllowed()) return { messages: [], unreadCount: 0, dbUnconfigured: true };
   const store = readLocalStore();
   const unreadCount = store.messages.filter(m => !m.read_status).length;
   let rows = [...store.messages];
@@ -680,7 +688,13 @@ export async function listEmailLogs({ status = 'all', search = '', limit = 200 }
     };
   }
 
-  if (!isLocalFallbackAllowed()) throw new Error('Database not configured.');
+  if (!isLocalFallbackAllowed()) {
+    return {
+      emails: [],
+      summary: { total: 0, sent: 0, failed: 0, deliveryRate: 100 },
+      dbUnconfigured: true
+    };
+  }
   const store = readLocalStore();
   const total = store.email_logs.length;
   const sent = store.email_logs.filter(e => e.status === 'sent').length;
@@ -760,7 +774,7 @@ export async function updateSiteSettings(patch) {
     }
     return next;
   }
-  if (!isLocalFallbackAllowed()) throw new Error('Database not configured.');
+  if (!isLocalFallbackAllowed()) throw new Error('Add DATABASE_URL in Vercel Environment Variables to save live site toggles.');
   const store = readLocalStore();
   store.site_settings = next;
   writeLocalStore(store);
@@ -1019,7 +1033,35 @@ export async function getOverviewAndAnalytics(range = '7d') {
   }
 
   // Local Dev Store Computation
-  if (!isLocalFallbackAllowed()) throw new Error('Database not configured (set DATABASE_URL).');
+  if (!isLocalFallbackAllowed()) {
+    return {
+      range: safeRange,
+      dbUnconfigured: true,
+      kpis: {
+        totalMembers: 0,
+        newMembersToday: 0,
+        newMembers7d: 0,
+        newMembers30d: 0,
+        totalPageViews: 0,
+        uniqueVisitors: 0,
+        activeVisitors5m: 0,
+        emailDeliveryRate: 100,
+        emailsSent: 0,
+        emailsFailed: 0,
+        unreadMessages: 0
+      },
+      trend: buckets,
+      activityFeed: [],
+      analytics: {
+        topPages: [],
+        topMovies: [],
+        topCountries: [],
+        topLocations: [],
+        topReferrers: [],
+        devices: { Mobile: 0, Tablet: 0, Desktop: 0 }
+      }
+    };
+  }
   const store = readLocalStore();
   const now = Date.now();
   const cutoff = now - rangeToMs(safeRange);

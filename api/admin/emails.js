@@ -1,10 +1,11 @@
 // /api/admin/emails
 // GET  -> Full log of automated emails (status filter, search, delivery rate summary)
-// POST -> action: "retry" (retry a failed email by log id) OR action: "send_test" (send verification test email)
+// POST -> action: "retry" | "send_test" | "sync_resend"
 
 import { parseJsonBody, requireAdmin } from '../_lib/auth.js';
 import { getEmailLogById, listEmailLogs, logEmail } from '../_lib/db.js';
 import { buildTestEmailHtml, dispatchEmail, getMailConfig } from '../_lib/mailer.js';
+import { syncHistoricalResendData } from '../_lib/resend-sync.js';
 
 export default async function handler(req, res) {
   const session = requireAdmin(req, res);
@@ -35,6 +36,15 @@ export default async function handler(req, res) {
       const body = parseJsonBody(req);
       if (!body || !body.action) {
         return res.status(400).json({ ok: false, error: 'Action is required ("retry" or "send_test").' });
+      }
+
+      if (body.action === 'sync_resend') {
+        const result = await syncHistoricalResendData({ maxPages: 5, maxDetailFetches: 25 });
+        if (!result.ok) {
+          return res.status(400).json({ ok: false, error: result.reason || 'Resend sync skipped.' });
+        }
+        const msg = `Synced ${result.syncedMembers} member${result.syncedMembers === 1 ? '' : 's'}, ${result.syncedMessages} letter${result.syncedMessages === 1 ? '' : 's'}, and ${result.syncedEmails} email log${result.syncedEmails === 1 ? '' : 's'} from Resend${result.remainingToDetail ? ` (${result.remainingToDetail} more available — click Sync again)` : ''}.`;
+        return res.status(200).json({ ok: true, message: msg, ...result });
       }
 
       if (body.action === 'send_test') {

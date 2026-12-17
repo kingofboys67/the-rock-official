@@ -237,7 +237,10 @@
               <h2 class="card-title">Fan Club Members CRM</h2>
               <p class="card-sub" id="membersCountLabel">Tap phone numbers to call directly, or click any row for details</p>
             </div>
-            <button type="button" class="btn sm primary" id="exportMembersBtn">↓ Export CSV</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn sm" id="syncResendMembersBtn">↻ Sync Past Signups</button>
+              <button type="button" class="btn sm primary" id="exportMembersBtn">↓ Export CSV</button>
+            </div>
           </div>
 
           <div class="toolbar">
@@ -386,10 +389,13 @@
           <article class="card">
             <div class="card-head">
               <h2 class="card-title">Outgoing Email Logs (Welcome Passes &amp; Alerts)</h2>
-              <div class="pills" id="emailStatusPills">
-                <button type="button" class="pill-btn active" data-estatus="all">All</button>
-                <button type="button" class="pill-btn" data-estatus="sent">Sent</button>
-                <button type="button" class="pill-btn" data-estatus="failed">Failed</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <button type="button" class="btn sm" id="syncResendEmailsBtn">↻ Sync Resend</button>
+                <div class="pills" id="emailStatusPills">
+                  <button type="button" class="pill-btn active" data-estatus="all">All</button>
+                  <button type="button" class="pill-btn" data-estatus="sent">Sent</button>
+                  <button type="button" class="pill-btn" data-estatus="failed">Failed</button>
+                </div>
               </div>
             </div>
             <div class="toolbar">

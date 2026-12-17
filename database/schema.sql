@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_read_status ON messages (read_status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_app_id ON messages (application_id) WHERE application_id <> '';
 
 -- 3. First-Party Lightweight Site Analytics Events
 CREATE TABLE IF NOT EXISTS site_events (
@@ -104,6 +105,7 @@ CREATE TABLE IF NOT EXISTS email_logs (
 CREATE INDEX IF NOT EXISTS idx_email_logs_created_at ON email_logs (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_email_logs_status ON email_logs (status);
 CREATE INDEX IF NOT EXISTS idx_email_logs_recipient ON email_logs (LOWER(recipient_email));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_email_logs_provider_msg_id ON email_logs (provider_message_id) WHERE provider_message_id <> '';
 
 -- 5. Live Site Settings & Toggles
 CREATE TABLE IF NOT EXISTS site_settings (

@@ -22,8 +22,119 @@ const VALID_DEVICES = new Set(['Mobile', 'Tablet', 'Desktop']);
 let pgPool = null;
 let schemaEnsured = false;
 
+const EMBEDDED_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS members (
+  id                BIGSERIAL PRIMARY KEY,
+  member_code       VARCHAR(40) UNIQUE NOT NULL,
+  full_name         VARCHAR(120) NOT NULL,
+  email             VARCHAR(180) NOT NULL,
+  phone             VARCHAR(50) NOT NULL DEFAULT '',
+  age               INTEGER DEFAULT NULL,
+  country           VARCHAR(100) DEFAULT '',
+  selected_country  VARCHAR(100) DEFAULT '',
+  signup_city       VARCHAR(100) DEFAULT '',
+  signup_region     VARCHAR(100) DEFAULT '',
+  signup_country    VARCHAR(80) DEFAULT '',
+  device_type       VARCHAR(20) DEFAULT 'Desktop',
+  referrer          VARCHAR(255) DEFAULT 'Direct',
+  instagram         VARCHAR(80) DEFAULT '',
+  favorite_movie    VARCHAR(160) DEFAULT '',
+  card_style        VARCHAR(40) DEFAULT 'volt',
+  note              TEXT DEFAULT '',
+  status            VARCHAR(20) NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active', 'vip', 'pending', 'spam')),
+  admin_notes       TEXT DEFAULT '',
+  ip_country        VARCHAR(80) DEFAULT '',
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE members ADD COLUMN IF NOT EXISTS age              INTEGER DEFAULT NULL;
+ALTER TABLE members ADD COLUMN IF NOT EXISTS selected_country VARCHAR(100) DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS signup_city      VARCHAR(100) DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS signup_region    VARCHAR(100) DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS signup_country   VARCHAR(80) DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS device_type      VARCHAR(20) DEFAULT 'Desktop';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS referrer         VARCHAR(255) DEFAULT 'Direct';
+CREATE INDEX IF NOT EXISTS idx_members_created_at ON members (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_members_status ON members (status);
+CREATE INDEX IF NOT EXISTS idx_members_email ON members (LOWER(email));
+CREATE INDEX IF NOT EXISTS idx_members_country ON members (country);
+CREATE INDEX IF NOT EXISTS idx_members_signup_country ON members (signup_country);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id              BIGSERIAL PRIMARY KEY,
+  application_id  VARCHAR(40) DEFAULT '',
+  name            VARCHAR(120) NOT NULL,
+  email           VARCHAR(180) NOT NULL,
+  country         VARCHAR(100) DEFAULT '',
+  subject         VARCHAR(200) NOT NULL DEFAULT 'Fan Letter',
+  message         TEXT NOT NULL,
+  may_share       BOOLEAN NOT NULL DEFAULT FALSE,
+  read_status     BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_read_status ON messages (read_status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_app_id ON messages (application_id) WHERE application_id <> '';
+
+CREATE TABLE IF NOT EXISTS site_events (
+  id              BIGSERIAL PRIMARY KEY,
+  event_type      VARCHAR(40) NOT NULL
+                  CHECK (event_type IN ('page_view', 'trailer_play', 'fan_club_open', 'card_download', 'cta_click')),
+  page_path       VARCHAR(255) NOT NULL DEFAULT '/',
+  label           VARCHAR(255) DEFAULT '',
+  referrer        VARCHAR(255) DEFAULT 'Direct',
+  country         VARCHAR(80) DEFAULT 'Unknown',
+  region          VARCHAR(100) DEFAULT '',
+  city            VARCHAR(100) DEFAULT '',
+  device_type     VARCHAR(20) NOT NULL DEFAULT 'Desktop'
+                  CHECK (device_type IN ('Mobile', 'Tablet', 'Desktop')),
+  session_id      VARCHAR(80) NOT NULL DEFAULT '',
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE site_events ADD COLUMN IF NOT EXISTS region VARCHAR(100) DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_site_events_created_at ON site_events (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_site_events_type_created ON site_events (event_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_site_events_session ON site_events (session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_site_events_page_path ON site_events (page_path);
+
+CREATE TABLE IF NOT EXISTS email_logs (
+  id                  BIGSERIAL PRIMARY KEY,
+  recipient_email     VARCHAR(180) NOT NULL,
+  email_type          VARCHAR(60) NOT NULL DEFAULT 'welcome',
+  subject             VARCHAR(255) NOT NULL DEFAULT '',
+  status              VARCHAR(20) NOT NULL DEFAULT 'sent'
+                      CHECK (status IN ('sent', 'failed')),
+  error_message       TEXT DEFAULT '',
+  provider            VARCHAR(40) DEFAULT 'resend',
+  provider_message_id VARCHAR(120) DEFAULT '',
+  retry_payload       JSONB DEFAULT NULL,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_email_logs_created_at ON email_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_email_logs_status ON email_logs (status);
+CREATE INDEX IF NOT EXISTS idx_email_logs_recipient ON email_logs (LOWER(recipient_email));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_email_logs_provider_msg_id ON email_logs (provider_message_id) WHERE provider_message_id <> '';
+
+CREATE TABLE IF NOT EXISTS site_settings (
+  key         VARCHAR(80) PRIMARY KEY,
+  value       JSONB NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO site_settings (key, value) VALUES
+  ('announcement_banner_enabled', 'false'::jsonb),
+  ('announcement_banner_text', '""'::jsonb),
+  ('fanclub_signups_open', 'true'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+`;
+
 export function getDatabaseUrl() {
-  return String(process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
+  return String(
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.DATABASE_URL_UNPOOLED ||
+    ''
+  ).trim();
 }
 
 export function isLocalFallbackAllowed() {
@@ -52,16 +163,15 @@ async function getPool() {
 async function ensurePgSchema(pool) {
   if (schemaEnsured) return;
   try {
-    const schemaPath = path.join(ROOT_DIR, 'database/schema.sql');
-    if (fs.existsSync(schemaPath)) {
-      const sql = fs.readFileSync(schemaPath, 'utf8');
-      await pool.query(sql);
-    }
+    await pool.query(EMBEDDED_SCHEMA_SQL);
     schemaEnsured = true;
   } catch (err) {
-    // Tables may already exist with restricted DDL permissions; continue and let queries verify
     console.warn('[db] ensurePgSchema warning:', err?.message || err);
-    schemaEnsured = true;
+    // Verify if tables already exist before marking ensured; if not, keep retrying next call
+    try {
+      await pool.query('SELECT 1 FROM members LIMIT 1');
+      schemaEnsured = true;
+    } catch {}
   }
 }
 
@@ -213,6 +323,10 @@ export async function createMember(input) {
     ip_country: signupCountry
   };
 
+  const createdAt = input.created_at && !isNaN(new Date(input.created_at).getTime())
+    ? new Date(input.created_at).toISOString()
+    : null;
+
   const pool = await getPool();
   if (pool) {
     await ensurePgSchema(pool);
@@ -220,30 +334,31 @@ export async function createMember(input) {
       `INSERT INTO members (
          member_code, full_name, email, phone, age, country, selected_country,
          signup_city, signup_region, signup_country, device_type, referrer,
-         instagram, favorite_movie, card_style, note, status, admin_notes, ip_country
+         instagram, favorite_movie, card_style, note, status, admin_notes, ip_country, created_at
        )
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,COALESCE($20::timestamptz, NOW()))
        ON CONFLICT (member_code) DO UPDATE SET
          full_name = EXCLUDED.full_name,
          email = EXCLUDED.email,
-         phone = EXCLUDED.phone,
+         phone = COALESCE(NULLIF(EXCLUDED.phone, ''), members.phone),
          age = COALESCE(EXCLUDED.age, members.age),
-         country = EXCLUDED.country,
-         selected_country = EXCLUDED.selected_country,
+         country = COALESCE(NULLIF(EXCLUDED.country, ''), members.country),
+         selected_country = COALESCE(NULLIF(EXCLUDED.selected_country, ''), members.selected_country),
          signup_city = COALESCE(NULLIF(EXCLUDED.signup_city, ''), members.signup_city),
          signup_region = COALESCE(NULLIF(EXCLUDED.signup_region, ''), members.signup_region),
          signup_country = COALESCE(NULLIF(EXCLUDED.signup_country, ''), members.signup_country),
          device_type = EXCLUDED.device_type,
-         referrer = EXCLUDED.referrer,
-         instagram = EXCLUDED.instagram,
-         favorite_movie = EXCLUDED.favorite_movie,
+         referrer = COALESCE(NULLIF(EXCLUDED.referrer, ''), members.referrer),
+         instagram = COALESCE(NULLIF(EXCLUDED.instagram, ''), members.instagram),
+         favorite_movie = COALESCE(NULLIF(EXCLUDED.favorite_movie, ''), members.favorite_movie),
          card_style = EXCLUDED.card_style,
-         note = EXCLUDED.note
+         note = COALESCE(NULLIF(EXCLUDED.note, ''), members.note)
        RETURNING *`,
       [
         data.member_code, data.full_name, data.email, data.phone, data.age, data.country, data.selected_country,
         data.signup_city, data.signup_region, data.signup_country, data.device_type, data.referrer,
-        data.instagram, data.favorite_movie, data.card_style, data.note, data.status, data.admin_notes, data.ip_country
+        data.instagram, data.favorite_movie, data.card_style, data.note, data.status, data.admin_notes, data.ip_country,
+        createdAt
       ]
     );
     return r.rows[0];
@@ -256,19 +371,19 @@ export async function createMember(input) {
     Object.assign(existing, {
       full_name: data.full_name,
       email: data.email,
-      phone: data.phone,
+      phone: data.phone || existing.phone || '',
       age: data.age ?? existing.age ?? null,
-      country: data.country,
-      selected_country: data.selected_country,
+      country: data.country || existing.country || '',
+      selected_country: data.selected_country || existing.selected_country || '',
       signup_city: data.signup_city || existing.signup_city || '',
       signup_region: data.signup_region || existing.signup_region || '',
       signup_country: data.signup_country || existing.signup_country || '',
       device_type: data.device_type,
-      referrer: data.referrer,
-      instagram: data.instagram,
-      favorite_movie: data.favorite_movie,
+      referrer: data.referrer || existing.referrer || 'Direct',
+      instagram: data.instagram || existing.instagram || '',
+      favorite_movie: data.favorite_movie || existing.favorite_movie || '',
       card_style: data.card_style,
-      note: data.note
+      note: data.note || existing.note || ''
     });
     writeLocalStore(store);
     return existing;
@@ -276,7 +391,7 @@ export async function createMember(input) {
   const row = {
     id: store.seq.members++,
     ...data,
-    created_at: new Date().toISOString()
+    created_at: createdAt || new Date().toISOString()
   };
   store.members.unshift(row);
   writeLocalStore(store);
@@ -489,19 +604,31 @@ export async function createMessage(input) {
     read_status: false
   };
 
+  const createdAt = input.created_at && !isNaN(new Date(input.created_at).getTime())
+    ? new Date(input.created_at).toISOString()
+    : null;
+
   const pool = await getPool();
   if (pool) {
     await ensurePgSchema(pool);
+    if (data.application_id) {
+      const existing = await pool.query('SELECT * FROM messages WHERE application_id = $1 LIMIT 1', [data.application_id]);
+      if (existing.rows[0]) return existing.rows[0];
+    }
     const r = await pool.query(
-      `INSERT INTO messages (application_id, name, email, country, subject, message, may_share, read_status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [data.application_id, data.name, data.email, data.country, data.subject, data.message, data.may_share, data.read_status]
+      `INSERT INTO messages (application_id, name, email, country, subject, message, may_share, read_status, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9::timestamptz, NOW())) RETURNING *`,
+      [data.application_id, data.name, data.email, data.country, data.subject, data.message, data.may_share, data.read_status, createdAt]
     );
     return r.rows[0];
   }
   if (!isLocalFallbackAllowed()) return null;
   const store = readLocalStore();
-  const row = { id: store.seq.messages++, ...data, created_at: new Date().toISOString() };
+  if (data.application_id) {
+    const existing = store.messages.find(m => m.application_id === data.application_id);
+    if (existing) return existing;
+  }
+  const row = { id: store.seq.messages++, ...data, created_at: createdAt || new Date().toISOString() };
   store.messages.unshift(row);
   writeLocalStore(store);
   return row;
@@ -625,27 +752,52 @@ export async function logEmail(input) {
     retry_payload: input.retry_payload || null
   };
 
+  const createdAt = input.created_at && !isNaN(new Date(input.created_at).getTime())
+    ? new Date(input.created_at).toISOString()
+    : null;
+
   const pool = await getPool();
   if (pool) {
     await ensurePgSchema(pool);
+    if (data.provider_message_id) {
+      const existing = await pool.query('SELECT * FROM email_logs WHERE provider_message_id = $1 LIMIT 1', [data.provider_message_id]);
+      if (existing.rows[0]) return existing.rows[0];
+    }
     const r = await pool.query(
-      `INSERT INTO email_logs (recipient_email, email_type, subject, status, error_message, provider, provider_message_id, retry_payload)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      `INSERT INTO email_logs (recipient_email, email_type, subject, status, error_message, provider, provider_message_id, retry_payload, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9::timestamptz, NOW())) RETURNING *`,
       [
         data.recipient_email, data.email_type, data.subject, data.status,
         data.error_message, data.provider, data.provider_message_id,
-        data.retry_payload ? JSON.stringify(data.retry_payload) : null
+        data.retry_payload ? JSON.stringify(data.retry_payload) : null,
+        createdAt
       ]
     );
     return r.rows[0];
   }
   if (!isLocalFallbackAllowed()) return null;
   const store = readLocalStore();
-  const row = { id: store.seq.email_logs++, ...data, created_at: new Date().toISOString() };
+  if (data.provider_message_id) {
+    const existing = store.email_logs.find(e => e.provider_message_id === data.provider_message_id);
+    if (existing) return existing;
+  }
+  const row = { id: store.seq.email_logs++, ...data, created_at: createdAt || new Date().toISOString() };
   store.email_logs.unshift(row);
   if (store.email_logs.length > 2000) store.email_logs.length = 2000;
   writeLocalStore(store);
   return row;
+}
+
+export async function getExistingEmailProviderIds() {
+  const pool = await getPool();
+  if (pool) {
+    await ensurePgSchema(pool);
+    const r = await pool.query(`SELECT provider_message_id FROM email_logs WHERE provider_message_id <> '' LIMIT 5000`);
+    return new Set(r.rows.map(row => String(row.provider_message_id)));
+  }
+  if (!isLocalFallbackAllowed()) return new Set();
+  const store = readLocalStore();
+  return new Set(store.email_logs.map(e => String(e.provider_message_id || '')).filter(Boolean));
 }
 
 export async function listEmailLogs({ status = 'all', search = '', limit = 200 } = {}) {

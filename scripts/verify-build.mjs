@@ -20,6 +20,7 @@ const extraJsFiles = [
   'api/_lib/db.js',
   'api/_lib/geo.js',
   'api/_lib/mailer.js',
+  'api/_lib/resend-sync.js',
   'api/admin/login.js',
   'api/admin/logout.js',
   'api/admin/me.js',

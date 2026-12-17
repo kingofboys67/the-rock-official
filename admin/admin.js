@@ -734,6 +734,27 @@
     window.location.href = `/api/admin/members?${buildMembersQueryString({ format: 'csv' })}`;
   });
 
+  async function runResendHistorySync(btn, defaultLabel) {
+    if (!btn) return;
+    btn.disabled = true;
+    btn.textContent = 'Syncing…';
+    try {
+      const res = await api('/api/admin/emails', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'sync_resend' })
+      });
+      toast(res.message || 'Resend history synced.');
+      await refreshActiveView();
+    } catch (err) {
+      toast(err.message || 'Resend sync failed.', true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = defaultLabel;
+    }
+  }
+  $('#syncResendMembersBtn')?.addEventListener('click', () => runResendHistorySync($('#syncResendMembersBtn'), '↻ Sync Past Signups'));
+  $('#syncResendEmailsBtn')?.addEventListener('click', () => runResendHistorySync($('#syncResendEmailsBtn'), '↻ Sync Resend'));
+
   // Global one-click Copy Phone convenience (works in Members table + Detail Drawer)
   document.addEventListener('click', async e => {
     const copyBtn = e.target.closest('[data-copy-phone]');

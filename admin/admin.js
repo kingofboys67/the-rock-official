@@ -181,9 +181,7 @@
       state.countdown--;
       if (state.countdown <= 0) {
         state.countdown = 30;
-        if (state.activeView !== 'mails' || state.activeMailTab !== 'hostinger') {
-          refreshActiveView();
-        }
+        refreshActiveView();
       }
       $('#refreshCountdown').textContent = `Live · ${state.countdown}s`;
     }, 1000);
@@ -620,15 +618,16 @@
           const replySub = e.replyTo && e.replyTo.toLowerCase() !== e.from.toLowerCase()
             ? `<div class="cell-sub" style="color:var(--lime)">Fan: ${esc(e.replyTo)}</div>`
             : '';
+          const folderTag = e.isJunk ? ' <span class="badge warn">Spam/Junk</span>' : '';
           return `
-          <tr class="clickable imap-row ${e.unread ? 'unread' : ''}" data-imap-uid="${esc(e.uid)}">
-            <td><span class="badge ${e.unread ? 'active' : 'neutral'}">${e.unread ? 'Unread' : 'Read'}</span></td>
+          <tr class="clickable imap-row ${e.unread ? 'unread' : ''}" data-imap-uid="${esc(e.uid)}" data-imap-folder="${esc(e.folder || 'INBOX')}">
+            <td><span class="badge ${e.unread ? 'active' : 'neutral'}">${e.unread ? 'Unread' : 'Read'}</span>${folderTag}</td>
             <td style="max-width:260px;word-break:break-word"><strong>${esc(e.from)}</strong>${replySub}</td>
             <td>${esc(e.subject)}</td>
             <td style="white-space:nowrap">${esc(formatTime(e.date))}</td>
           </tr>`;
         }).join('')
-        : `<tr><td colspan="4" class="cell-sub">${data.configured ? 'No emails match this filter in your Hostinger INBOX.' : 'Configure IMAP_* env vars in Vercel to view incoming Hostinger emails here.'}</td></tr>`;
+        : `<tr><td colspan="4" class="cell-sub">${data.configured ? 'No emails match this filter in your Hostinger mailbox.' : 'Configure IMAP_* env vars in Vercel to view incoming Hostinger emails here.'}</td></tr>`;
     } catch (err) {
       notice.textContent = err.message || 'Could not load Hostinger IMAP inbox.';
       notice.hidden = false;
@@ -638,7 +637,7 @@
     }
   }
 
-  async function openImapEmail(uid) {
+  async function openImapEmail(uid, folder = 'INBOX') {
     $('#readerSubject').textContent = 'Loading message…';
     $('#readerFrom').textContent = '—';
     $('#readerReplyToBox').hidden = true;
@@ -648,7 +647,7 @@
     $('#emailReaderBackdrop').hidden = false;
     document.body.style.overflow = 'hidden';
     try {
-      const data = await api(`/api/admin/inbox?uid=${encodeURIComponent(uid)}`);
+      const data = await api(`/api/admin/inbox?uid=${encodeURIComponent(uid)}&folder=${encodeURIComponent(folder)}`);
       const em = data.email;
       state.activeImapEmail = em;
       $('#readerSubject').textContent = em.subject || '(No Subject)';
@@ -873,14 +872,22 @@
     btn.disabled = true;
     btn.textContent = 'Syncing…';
     try {
-      const res = await api('/api/admin/emails', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'sync_resend' })
-      });
-      toast(res.message || 'Resend history synced.');
+      const [resendRes, imapRes] = await Promise.all([
+        api('/api/admin/emails', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'sync_resend' })
+        }).catch(err => ({ ok: false, error: err.message })),
+        api('/api/admin/inbox', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'sync_imap' })
+        }).catch(err => ({ ok: false, error: err.message }))
+      ]);
+      const addedMembers = (resendRes.syncedMembers || 0) + (imapRes.syncedMembers || 0);
+      const addedLetters = (resendRes.syncedMessages || 0) + (imapRes.syncedMessages || 0);
+      toast(`Sync complete: +${addedMembers} members, +${addedLetters} letters across Resend & Hostinger.`);
       await refreshActiveView();
     } catch (err) {
-      toast(err.message || 'Resend sync failed.', true);
+      toast(err.message || 'History sync failed.', true);
     } finally {
       btn.disabled = false;
       btn.textContent = defaultLabel;
@@ -1134,7 +1141,7 @@
   });
   $('#imapTbody').addEventListener('click', e => {
     const tr = e.target.closest('tr[data-imap-uid]');
-    if (tr) openImapEmail(tr.dataset.imapUid);
+    if (tr) openImapEmail(tr.dataset.imapUid, tr.dataset.imapFolder || 'INBOX');
   });
 
   $$('#emailStatusPills .pill-btn').forEach(btn => {

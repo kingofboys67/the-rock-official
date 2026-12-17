@@ -26,12 +26,13 @@ export default async function handler(req, res) {
       const result = await listMessages({ filter, search });
 
       if (format === 'csv') {
-        const headers = ['ID', 'Name', 'Email', 'Country', 'Subject', 'Message', 'Read', 'Received At'];
+        const headers = ['ID', 'Name', 'Phone', 'Email', 'Country', 'Subject', 'Message', 'Read', 'Received At'];
         const lines = [
           headers.map(csvCell).join(','),
           ...result.messages.map(m => [
             m.application_id || m.id,
             m.name,
+            m.phone || '',
             m.email,
             m.country,
             m.subject,

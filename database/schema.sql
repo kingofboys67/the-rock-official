@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS messages (
   application_id  VARCHAR(40) DEFAULT '',
   name            VARCHAR(120) NOT NULL,
   email           VARCHAR(180) NOT NULL,
+  phone           VARCHAR(50) DEFAULT '',
   country         VARCHAR(100) DEFAULT '',
   subject         VARCHAR(200) NOT NULL DEFAULT 'Fan Letter',
   message         TEXT NOT NULL,
@@ -58,6 +59,8 @@ CREATE TABLE IF NOT EXISTS messages (
   read_status     BOOLEAN NOT NULL DEFAULT FALSE,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS phone VARCHAR(50) DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_read_status ON messages (read_status);

@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS messages (
   application_id  VARCHAR(40) DEFAULT '',
   name            VARCHAR(120) NOT NULL,
   email           VARCHAR(180) NOT NULL,
+  phone           VARCHAR(50) DEFAULT '',
   country         VARCHAR(100) DEFAULT '',
   subject         VARCHAR(200) NOT NULL DEFAULT 'Fan Letter',
   message         TEXT NOT NULL,
@@ -72,6 +73,7 @@ CREATE TABLE IF NOT EXISTS messages (
   read_status     BOOLEAN NOT NULL DEFAULT FALSE,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS phone VARCHAR(50) DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_read_status ON messages (read_status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_app_id ON messages (application_id) WHERE application_id <> '';
@@ -597,6 +599,7 @@ export async function createMessage(input) {
     application_id: String(input.application_id || '').slice(0, 40),
     name: String(input.name || '').slice(0, 120),
     email: String(input.email || '').slice(0, 180),
+    phone: String(input.phone || '').slice(0, 50),
     country: String(input.country || '').slice(0, 100),
     subject: String(input.subject || 'Fan Letter').slice(0, 200),
     message: String(input.message || '').slice(0, 4000),
@@ -613,12 +616,18 @@ export async function createMessage(input) {
     await ensurePgSchema(pool);
     if (data.application_id) {
       const existing = await pool.query('SELECT * FROM messages WHERE application_id = $1 LIMIT 1', [data.application_id]);
-      if (existing.rows[0]) return existing.rows[0];
+      if (existing.rows[0]) {
+        if (data.phone && !existing.rows[0].phone) {
+          const upd = await pool.query('UPDATE messages SET phone = $1 WHERE id = $2 RETURNING *', [data.phone, existing.rows[0].id]);
+          return upd.rows[0];
+        }
+        return existing.rows[0];
+      }
     }
     const r = await pool.query(
-      `INSERT INTO messages (application_id, name, email, country, subject, message, may_share, read_status, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9::timestamptz, NOW())) RETURNING *`,
-      [data.application_id, data.name, data.email, data.country, data.subject, data.message, data.may_share, data.read_status, createdAt]
+      `INSERT INTO messages (application_id, name, email, phone, country, subject, message, may_share, read_status, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,COALESCE($10::timestamptz, NOW())) RETURNING *`,
+      [data.application_id, data.name, data.email, data.phone, data.country, data.subject, data.message, data.may_share, data.read_status, createdAt]
     );
     return r.rows[0];
   }
@@ -645,7 +654,7 @@ export async function listMessages({ filter = 'all', search = '' } = {}) {
     if (search.trim()) {
       params.push(`%${search.trim().toLowerCase()}%`);
       const p = `$${params.length}`;
-      where.push(`(LOWER(name) LIKE ${p} OR LOWER(email) LIKE ${p} OR LOWER(subject) LIKE ${p} OR LOWER(message) LIKE ${p})`);
+      where.push(`(LOWER(name) LIKE ${p} OR LOWER(email) LIKE ${p} OR LOWER(phone) LIKE ${p} OR LOWER(country) LIKE ${p} OR LOWER(subject) LIKE ${p} OR LOWER(message) LIKE ${p})`);
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const r = await pool.query(`SELECT * FROM messages ${whereSql} ORDER BY created_at DESC LIMIT 500`, params);
@@ -659,7 +668,7 @@ export async function listMessages({ filter = 'all', search = '' } = {}) {
   if (filter === 'unread') rows = rows.filter(m => !m.read_status);
   if (filter === 'read') rows = rows.filter(m => m.read_status);
   const q = search.trim().toLowerCase();
-  if (q) rows = rows.filter(m => [m.name, m.email, m.subject, m.message].join(' ').toLowerCase().includes(q));
+  if (q) rows = rows.filter(m => [m.name, m.email, m.phone, m.country, m.subject, m.message].join(' ').toLowerCase().includes(q));
   rows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   return { messages: rows, unreadCount };
 }
@@ -798,6 +807,36 @@ export async function getExistingEmailProviderIds() {
   if (!isLocalFallbackAllowed()) return new Set();
   const store = readLocalStore();
   return new Set(store.email_logs.map(e => String(e.provider_message_id || '')).filter(Boolean));
+}
+
+export async function getExistingMemberCodes() {
+  const pool = await getPool();
+  if (pool) {
+    await ensurePgSchema(pool);
+    const r = await pool.query(`SELECT member_code FROM members LIMIT 5000`);
+    return new Set(r.rows.map(row => String(row.member_code || '').toUpperCase()));
+  }
+  if (!isLocalFallbackAllowed()) return new Set();
+  const store = readLocalStore();
+  return new Set(store.members.map(m => String(m.member_code || '').toUpperCase()).filter(Boolean));
+}
+
+export async function purgeUnrelatedEmailLogs() {
+  const pool = await getPool();
+  if (pool) {
+    await ensurePgSchema(pool);
+    const r = await pool.query(
+      `DELETE FROM email_logs
+       WHERE email_type = 'resend_sync'
+          OR LOWER(subject) LIKE '%my vault%'
+          OR LOWER(subject) LIKE '%vertical dramas%'
+          OR LOWER(subject) LIKE '%cameron saffle%'
+          OR LOWER(subject) LIKE '%christopher t. young%'
+          OR LOWER(recipient_email) LIKE '%jennifergarnerofficial.com%'`
+    );
+    return r.rowCount || 0;
+  }
+  return 0;
 }
 
 export async function listEmailLogs({ status = 'all', search = '', limit = 200 } = {}) {

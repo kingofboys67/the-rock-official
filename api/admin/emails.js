@@ -1,10 +1,10 @@
 // /api/admin/emails
 // GET  -> Full log of automated emails (status filter, search, delivery rate summary)
-// POST -> action: "retry" | "send_test" | "sync_resend"
+// POST -> action: "retry" | "send_test" | "sync_resend" | "send_reply"
 
 import { parseJsonBody, requireAdmin } from '../_lib/auth.js';
-import { getEmailLogById, listEmailLogs, logEmail } from '../_lib/db.js';
-import { buildTestEmailHtml, dispatchEmail, getMailConfig } from '../_lib/mailer.js';
+import { getEmailLogById, listEmailLogs, logEmail, updateMessage } from '../_lib/db.js';
+import { buildAdminReplyEmailHtml, buildTestEmailHtml, CLUB, dispatchEmail, getMailConfig } from '../_lib/mailer.js';
 import { syncHistoricalResendData } from '../_lib/resend-sync.js';
 
 export default async function handler(req, res) {
@@ -39,12 +39,60 @@ export default async function handler(req, res) {
       }
 
       if (body.action === 'sync_resend') {
-        const result = await syncHistoricalResendData({ maxPages: 5, maxDetailFetches: 25 });
+        const result = await syncHistoricalResendData({ maxPages: 10, maxDetailFetches: 25 });
         if (!result.ok) {
           return res.status(400).json({ ok: false, error: result.reason || 'Resend sync skipped.' });
         }
         const msg = `Synced ${result.syncedMembers} member${result.syncedMembers === 1 ? '' : 's'}, ${result.syncedMessages} letter${result.syncedMessages === 1 ? '' : 's'}, and ${result.syncedEmails} email log${result.syncedEmails === 1 ? '' : 's'} from Resend${result.remainingToDetail ? ` (${result.remainingToDetail} more available — click Sync again)` : ''}.`;
         return res.status(200).json({ ok: true, message: msg, ...result });
+      }
+
+      if (body.action === 'send_reply') {
+        const recipient = String(body.to || '').trim();
+        if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(recipient)) {
+          return res.status(400).json({ ok: false, error: 'A valid recipient email address is required.' });
+        }
+        const subject = String(body.subject || `Re: ${CLUB}`).trim().slice(0, 200);
+        const message = String(body.message || '').trim().slice(0, 6000);
+        if (!message) {
+          return res.status(400).json({ ok: false, error: 'Please write a reply message before sending.' });
+        }
+        const recipientName = String(body.recipientName || '').trim().slice(0, 120);
+        const memberCode = String(body.memberCode || '').trim().slice(0, 40);
+        const timestamp = new Date().toISOString();
+        const cfg = getMailConfig();
+        const html = buildAdminReplyEmailHtml({ recipientName, memberCode, subject, message, timestamp });
+        const result = await dispatchEmail({
+          to: recipient,
+          replyTo: cfg.inbox,
+          subject,
+          html
+        });
+
+        const saved = await logEmail({
+          recipient_email: recipient,
+          email_type: 'admin_reply',
+          subject,
+          status: result.ok ? 'sent' : 'failed',
+          error_message: result.error || '',
+          provider: result.provider,
+          provider_message_id: result.messageId || '',
+          retry_payload: { to: recipient, replyTo: cfg.inbox, subject, html, email_type: 'admin_reply' }
+        });
+
+        if (!result.ok) {
+          return res.status(502).json({ ok: false, error: result.error || 'Reply email delivery failed.', log: saved });
+        }
+
+        if (body.messageId) {
+          await updateMessage(body.messageId, { read_status: true }).catch(() => {});
+        }
+
+        return res.status(200).json({
+          ok: true,
+          message: `Reply sent to ${recipient} via ${result.provider}.`,
+          log: saved
+        });
       }
 
       if (body.action === 'send_test') {

@@ -39,6 +39,9 @@
 .contact-sign{display:grid;grid-template-columns:1fr 1fr;gap:18px 24px}
 .contact-sign .contact-field:first-child{grid-column:1/-1}
 .contact-sign .contact-field:first-child input{font-family:var(--serif);font-size:30px;padding:2px 0}
+.contact-field-full{grid-column:1/-1}
+.contact-phone-combo{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;align-items:end}
+.contact-phone-combo select{font-weight:700;cursor:pointer}
 .contact-check{display:flex;gap:10px;align-items:flex-start;margin-top:24px;font-size:13px;color:var(--tint);cursor:pointer}
 .contact-check input{accent-color:var(--green);width:16px;height:16px;margin-top:1px}
 .contact-error{min-height:20px;margin-top:16px;font-size:13px;font-weight:700;color:#a3361f}

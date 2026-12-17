@@ -164,20 +164,19 @@ export default async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'A valid Email Address is required.' });
   }
 
-  let phone = rawPhone;
+  // Strictly enforce a valid Phone Number on ALL Fan Club registrations & correspondence submissions
+  const phoneCheck = normalizeAndValidatePhone(rawPhone);
+  if (!phoneCheck.ok) {
+    return res.status(400).json({
+      ok: false,
+      error: 'A valid phone number is required to complete registration.'
+    });
+  }
+  const phone = phoneCheck.e164;
   let age = null;
 
-  // Strictly enforce all 5 mandatory fields on Fan Club sign-ups
+  // Strictly enforce Age & Location on Fan Club Membership sign-ups
   if (!isLetter) {
-    const phoneCheck = normalizeAndValidatePhone(rawPhone);
-    if (!phoneCheck.ok) {
-      return res.status(400).json({
-        ok: false,
-        error: 'A valid phone number is required to complete Fan Club registration'
-      });
-    }
-    phone = phoneCheck.e164;
-
     if (!Number.isInteger(ageNum) || ageNum < 13 || ageNum > 120) {
       return res.status(400).json({
         ok: false,
@@ -225,6 +224,7 @@ export default async function handler(req, res) {
           application_id: applicationId,
           name: fullName,
           email,
+          phone,
           country: country || signupLocation,
           subject: favoriteEra || submissionType || 'Fan Letter',
           message: message || '(No message text)',

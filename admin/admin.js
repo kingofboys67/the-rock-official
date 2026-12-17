@@ -15,7 +15,7 @@
   const state = {
     admin: null,
     activeView: 'overview',
-    activeMailTab: 'hostinger',
+    activeMailTab: 'inquiries',
     range: '7d',
     autoRefresh: true,
     countdown: 30,
@@ -35,6 +35,10 @@
     activeMember: null,
     emailFilter: { status: 'all', search: '' },
     inboxFilter: 'all',
+    inboxSearch: '',
+    messagesList: [],
+    activeInquiry: null,
+    activeImapEmail: null,
     imapLoaded: false,
     trendChart: null,
     deviceChart: null
@@ -233,7 +237,7 @@
   function renderOverview(data) {
     const k = data.kpis;
     $('#kpiTotalMembers').textContent = k.totalMembers.toLocaleString();
-    $('#kpiMembersDelta').textContent = `+${k.newMembers30d} in last 30d`;
+    $('#kpiMembersDelta').textContent = `+${k.newMembers30d} in 30d · ${k.unreadMessages} unread letters`;
     $('#kpiNewToday').textContent = `+${k.newMembersToday}`;
     $('#kpiNewBreakdown').textContent = `Today: ${k.newMembersToday} · 7d: ${k.newMembers7d} · 30d: ${k.newMembers30d}`;
     $('#kpiActiveNow').textContent = k.activeVisitors5m.toLocaleString();
@@ -446,12 +450,41 @@
           <td class="mono">${esc(m.member_code)}</td>
           <td><span class="badge ${esc(m.status)}">${esc(m.status)}</span></td>
           <td style="white-space:nowrap">${esc(formatTime(m.created_at))}</td>
+          <td><button type="button" class="btn sm primary" data-reply-member="${esc(m.id)}" data-no-drawer="1">✉ Reply</button></td>
         </tr>`;
       }).join('')
-      : '<tr><td colspan="8" class="cell-sub">No Fan Club members match the current filters.</td></tr>';
+      : '<tr><td colspan="9" class="cell-sub">No Fan Club members match the current filters.</td></tr>';
   }
 
-  function openMemberDrawer(member) {
+  async function loadPersonEmailHistory(email, targetUl) {
+    if (!targetUl) return;
+    if (!email || !email.includes('@')) {
+      targetUl.innerHTML = '<li class="cell-sub">No email address on file.</li>';
+      return;
+    }
+    targetUl.innerHTML = '<li class="cell-sub">Loading email history…</li>';
+    try {
+      const data = await api(`/api/admin/emails?search=${encodeURIComponent(email)}&limit=15`);
+      const rows = (data.emails || []).filter(e =>
+        String(e.recipient_email || '').toLowerCase() === email.toLowerCase()
+      );
+      targetUl.innerHTML = rows.length
+        ? rows.map(e => `
+          <li class="reply-history-item">
+            <div class="reply-history-top">
+              <span class="badge ${esc(e.status)}">${esc(e.email_type)} · ${e.status === 'sent' ? 'Sent' : 'Failed'}</span>
+              <span class="cell-sub">${esc(formatTime(e.created_at))}</span>
+            </div>
+            <div><strong>${esc(e.subject)}</strong></div>
+            ${e.error_message ? `<div class="cell-sub" style="color:var(--bad)">${esc(e.error_message)}</div>` : ''}
+          </li>`).join('')
+        : '<li class="cell-sub">No emails logged for this address yet.</li>';
+    } catch {
+      targetUl.innerHTML = '<li class="cell-sub">Could not load email history.</li>';
+    }
+  }
+
+  function openMemberDrawer(member, focusReply = false) {
     state.activeMember = member;
     $('#drawerMemberCode').textContent = `#${member.member_code}`;
     $('#drawerMemberName').textContent = member.full_name;
@@ -460,24 +493,86 @@
       ? `<span class="phone-cell"><a class="tel-link mono" href="${esc(tel)}">📞 ${esc(member.phone)}</a><button type="button" class="copy-phone-btn" data-copy-phone="${esc(member.phone)}">Copy</button></span>`
       : '—';
     $('#drawerAge').textContent = member.age != null && member.age !== '' ? `${member.age} years old` : '—';
-    $('#drawerEmail').textContent = member.email;
+    $('#drawerEmail').innerHTML = member.email
+      ? `<span class="phone-cell"><span>${esc(member.email)}</span><button type="button" class="copy-phone-btn" data-copy-phone="${esc(member.email)}">Copy</button></span>`
+      : '—';
     $('#drawerSignupLocation').textContent = formatMemberLocation(member) || 'Not detected';
     $('#drawerCountry').textContent = member.selected_country || member.country || '—';
     $('#drawerDeviceRef').textContent = `${member.device_type || 'Desktop'} · via ${member.referrer || 'Direct'}`;
     $('#drawerFilm').textContent = member.favorite_movie || '—';
+    $('#drawerCardStyle').textContent = member.card_style ? String(member.card_style).toUpperCase() : 'VOLT';
     $('#drawerInstagram').textContent = member.instagram || '—';
     $('#drawerJoined').textContent = formatTime(member.created_at);
     $('#drawerNote').textContent = member.note || 'No message provided.';
     $('#drawerStatusSelect').value = member.status || 'active';
     $('#drawerAdminNotes').value = member.admin_notes || '';
+
+    $('#memberReplyToBadge').textContent = member.email || '';
+    $('#memberReplySubject').value = `Re: Dwayne Johnson Official Fan Club (#${member.member_code})`;
+    $('#memberReplyMessage').value = '';
+    $('#memberReplyStatus').textContent = '';
+
     $('#memberDrawerBackdrop').hidden = false;
     document.body.style.overflow = 'hidden';
+    loadPersonEmailHistory(member.email, $('#memberEmailHistory'));
+
+    if (focusReply) {
+      setTimeout(() => {
+        $('#memberReplyForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        $('#memberReplyMessage')?.focus();
+      }, 80);
+    } else {
+      const bodyEl = $('#memberDrawerBody');
+      if (bodyEl) bodyEl.scrollTop = 0;
+    }
   }
 
   function closeMemberDrawer() {
     $('#memberDrawerBackdrop').hidden = true;
     document.body.style.overflow = '';
     state.activeMember = null;
+  }
+
+  function extractEmailAddress(str) {
+    const s = String(str || '').trim();
+    const angle = s.match(/<([^>]+@[^>]+)>/);
+    if (angle) return angle[1].trim();
+    const plain = s.match(/[^\s<>]+@[^\s<>]+\.[^\s<>]+/);
+    return plain ? plain[0].trim() : s;
+  }
+
+  function openReplyDrawer(item) {
+    state.activeInquiry = item;
+    const email = extractEmailAddress(item.email || '');
+    $('#replyDrawerRef').textContent = item.application_id ? `#${item.application_id}` : (item.refLabel || 'Direct Response');
+    $('#replyDrawerName').textContent = item.name || email || 'Fan Submission';
+    $('#replyDrawerEmail').innerHTML = email
+      ? `<span class="phone-cell"><span>${esc(email)}</span><button type="button" class="copy-phone-btn" data-copy-phone="${esc(email)}">Copy</button></span>`
+      : '—';
+    const tel = phoneHref(item.phone);
+    $('#replyDrawerPhone').innerHTML = tel
+      ? `<span class="phone-cell"><a class="tel-link mono" href="${esc(tel)}">📞 ${esc(item.phone)}</a><button type="button" class="copy-phone-btn" data-copy-phone="${esc(item.phone)}">Copy</button></span>`
+      : '<span class="cell-sub">Not provided (older submission)</span>';
+    $('#replyDrawerCountry').textContent = item.country || '—';
+    $('#replyDrawerDate').textContent = formatTime(item.created_at);
+    $('#replyDrawerSubjectMeta').textContent = item.subject || 'Fan Letter';
+    $('#replyDrawerOriginalMsg').textContent = item.message || '(No message text)';
+
+    const baseSubj = String(item.subject || 'Your Message to Dwayne Johnson Official Fan Club').replace(/^re:\s*/i, '');
+    $('#inquiryReplySubject').value = `Re: ${baseSubj}`;
+    $('#inquiryReplyMessage').value = '';
+    $('#inquiryReplyStatus').textContent = '';
+
+    $('#replyDrawerBackdrop').hidden = false;
+    document.body.style.overflow = 'hidden';
+    loadPersonEmailHistory(email, $('#inquiryEmailHistory'));
+    setTimeout(() => $('#inquiryReplyMessage')?.focus(), 80);
+  }
+
+  function closeReplyDrawer() {
+    $('#replyDrawerBackdrop').hidden = true;
+    document.body.style.overflow = '';
+    state.activeInquiry = null;
   }
 
   // ---------- 3. Mails & Inbox (Live Hostinger IMAP + Form Inquiries + Outgoing Logs) ----------
@@ -534,6 +629,7 @@
     try {
       const data = await api(`/api/admin/inbox?uid=${encodeURIComponent(uid)}`);
       const em = data.email;
+      state.activeImapEmail = em;
       $('#readerSubject').textContent = em.subject || '(No Subject)';
       $('#readerFrom').textContent = em.from || '—';
       $('#readerTo').textContent = em.to || '—';
@@ -560,8 +656,11 @@
   }
 
   async function loadMessages() {
-    const data = await api(`/api/admin/messages?filter=${encodeURIComponent(state.inboxFilter)}`);
-    $('#inboxSummary').textContent = `${data.messages.length} shown · ${data.unreadCount} unread`;
+    const sp = new URLSearchParams({ filter: state.inboxFilter, search: state.inboxSearch });
+    const data = await api(`/api/admin/messages?${sp.toString()}`);
+    const list = data.messages || [];
+    state.messagesList = list;
+    $('#inboxSummary').textContent = `${list.length} submission${list.length === 1 ? '' : 's'} shown · ${data.unreadCount} unread — click Reply to respond directly`;
     const badge = $('#sbUnreadBadge');
     if (data.unreadCount > 0) {
       badge.textContent = String(data.unreadCount);
@@ -569,24 +668,28 @@
     } else {
       badge.hidden = true;
     }
-    const list = data.messages || [];
     $('#messagesList').innerHTML = list.length
-      ? list.map(m => `
+      ? list.map(m => {
+        const tel = phoneHref(m.phone);
+        const phoneTag = tel ? ` · <a class="tel-link mono" href="${esc(tel)}">${esc(m.phone)}</a>` : '';
+        return `
         <article class="msg-card ${m.read_status ? '' : 'unread'}">
           <div class="msg-head">
             <div>
-              <strong>${esc(m.name)}</strong> <span class="cell-sub">&lt;${esc(m.email)}&gt;${m.country ? ` · ${esc(m.country)}` : ''}</span>
-              <div class="cell-sub" style="margin-top:2px"><strong>${esc(m.subject)}</strong> · ${esc(formatTime(m.created_at))}</div>
+              <strong>${esc(m.name)}</strong> <span class="cell-sub">&lt;${esc(m.email)}&gt;${phoneTag}${m.country ? ` · ${esc(m.country)}` : ''}</span>
+              <div class="cell-sub" style="margin-top:2px"><strong>${esc(m.subject)}</strong> · ${esc(formatTime(m.created_at))}${m.application_id ? ` · <span class="mono">#${esc(m.application_id)}</span>` : ''}</div>
             </div>
             <span class="badge ${m.read_status ? 'neutral' : 'active'}">${m.read_status ? 'Read' : 'Unread'}</span>
           </div>
           <div class="msg-body">${esc(m.message)}</div>
           <div class="msg-actions">
+            <button type="button" class="btn sm primary" data-reply-msg="${esc(m.id)}">✉ View Details &amp; Reply</button>
             <button type="button" class="btn sm" data-toggle-read="${esc(m.id)}" data-next-read="${!m.read_status}">${m.read_status ? 'Mark Unread' : '✓ Mark as Read'}</button>
             <button type="button" class="btn sm danger" data-delete-msg="${esc(m.id)}">Delete</button>
           </div>
-        </article>`).join('')
-      : '<p class="cell-sub">No website form inquiries in this view.</p>';
+        </article>`;
+      }).join('')
+      : '<p class="cell-sub">No website form inquiries match this filter.</p>';
   }
 
   async function loadEmails() {
@@ -672,6 +775,10 @@
 
   $$('.nav-item, #mobileNav button').forEach(btn => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  $$('[data-jump-view]').forEach(card => {
+    card.addEventListener('click', () => switchView(card.dataset.jumpView));
   });
 
   $$('#mailSubtabs .subtab-btn').forEach(btn => {
@@ -775,29 +882,143 @@
         document.execCommand('copy');
         ta.remove();
       }
-      toast(`Copied phone: ${num}`);
+      toast(`Copied: ${num}`);
     } catch {
-      toast('Could not copy phone number.', true);
+      toast('Could not copy to clipboard.', true);
     }
   });
 
   $('#membersTbody').addEventListener('click', e => {
+    const replyBtn = e.target.closest('[data-reply-member]');
+    if (replyBtn && state.membersData) {
+      e.stopPropagation();
+      const m = state.membersData.members.find(x => String(x.id) === replyBtn.dataset.replyMember);
+      if (m) openMemberDrawer(m, true);
+      return;
+    }
     if (e.target.closest('[data-no-drawer]')) return; // Allow tel: phone link to dial directly
     const tr = e.target.closest('tr[data-member-id]');
     if (!tr || !state.membersData) return;
     const m = state.membersData.members.find(x => String(x.id) === tr.dataset.memberId);
-    if (m) openMemberDrawer(m);
+    if (m) openMemberDrawer(m, false);
   });
 
   $('#closeDrawerBtn').addEventListener('click', closeMemberDrawer);
   $('#memberDrawerBackdrop').addEventListener('click', e => { if (e.target === $('#memberDrawerBackdrop')) closeMemberDrawer(); });
 
+  $('#closeReplyDrawerBtn').addEventListener('click', closeReplyDrawer);
+  $('#replyDrawerBackdrop').addEventListener('click', e => { if (e.target === $('#replyDrawerBackdrop')) closeReplyDrawer(); });
+
   $('#closeReaderBtn').addEventListener('click', closeEmailReader);
   $('#emailReaderBackdrop').addEventListener('click', e => { if (e.target === $('#emailReaderBackdrop')) closeEmailReader(); });
+
+  $('#readerReplyBtn').addEventListener('click', () => {
+    if (!state.activeImapEmail) return;
+    const em = state.activeImapEmail;
+    closeEmailReader();
+    openReplyDrawer({
+      name: em.from || 'Email Sender',
+      email: extractEmailAddress(em.from || ''),
+      phone: '',
+      country: 'Hostinger Mailbox',
+      subject: em.subject || 'Your Email',
+      message: em.text || '(HTML email — see Hostinger reader)',
+      created_at: em.date,
+      refLabel: 'Hostinger Reply'
+    });
+  });
+
+  $('#memberReplyForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!state.activeMember) return;
+    const btn = $('#memberReplySendBtn');
+    const st = $('#memberReplyStatus');
+    const subject = $('#memberReplySubject').value.trim();
+    const message = $('#memberReplyMessage').value.trim();
+    if (!message) {
+      st.textContent = 'Please type a message first.';
+      st.style.color = 'var(--bad)';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    st.textContent = '';
+    try {
+      const res = await api('/api/admin/emails', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'send_reply',
+          to: state.activeMember.email,
+          recipientName: state.activeMember.full_name,
+          memberCode: state.activeMember.member_code,
+          subject,
+          message
+        })
+      });
+      st.textContent = `✓ ${res.message}`;
+      st.style.color = 'var(--good)';
+      $('#memberReplyMessage').value = '';
+      toast(res.message);
+      loadPersonEmailHistory(state.activeMember.email, $('#memberEmailHistory'));
+    } catch (err) {
+      st.textContent = `✕ ${err.message}`;
+      st.style.color = 'var(--bad)';
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Send Reply →';
+    }
+  });
+
+  $('#inquiryReplyForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!state.activeInquiry) return;
+    const btn = $('#inquiryReplySendBtn');
+    const st = $('#inquiryReplyStatus');
+    const subject = $('#inquiryReplySubject').value.trim();
+    const message = $('#inquiryReplyMessage').value.trim();
+    const email = extractEmailAddress(state.activeInquiry.email || '');
+    if (!message) {
+      st.textContent = 'Please type a response first.';
+      st.style.color = 'var(--bad)';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    st.textContent = '';
+    try {
+      const res = await api('/api/admin/emails', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'send_reply',
+          to: email,
+          recipientName: state.activeInquiry.name || '',
+          memberCode: state.activeInquiry.application_id || '',
+          messageId: state.activeInquiry.id || undefined,
+          subject,
+          message
+        })
+      });
+      st.textContent = `✓ ${res.message}`;
+      st.style.color = 'var(--good)';
+      $('#inquiryReplyMessage').value = '';
+      toast(res.message);
+      loadPersonEmailHistory(email, $('#inquiryEmailHistory'));
+      if (state.activeInquiry.id) loadMessages();
+    } catch (err) {
+      st.textContent = `✕ ${err.message}`;
+      st.style.color = 'var(--bad)';
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Send Reply →';
+    }
+  });
 
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (!$('#emailReaderBackdrop').hidden) closeEmailReader();
+    else if (!$('#replyDrawerBackdrop').hidden) closeReplyDrawer();
     else if (!$('#memberDrawerBackdrop').hidden) closeMemberDrawer();
   });
 
@@ -949,11 +1170,23 @@
     });
   });
 
+  let inqTimer = null;
+  $('#inquirySearch')?.addEventListener('input', e => {
+    clearTimeout(inqTimer);
+    inqTimer = setTimeout(() => { state.inboxSearch = e.target.value.trim(); loadMessages(); }, 240);
+  });
+
   $('#exportMessagesBtn').addEventListener('click', () => {
-    window.location.href = `/api/admin/messages?format=csv&filter=${encodeURIComponent(state.inboxFilter)}`;
+    window.location.href = `/api/admin/messages?format=csv&filter=${encodeURIComponent(state.inboxFilter)}&search=${encodeURIComponent(state.inboxSearch)}`;
   });
 
   $('#messagesList').addEventListener('click', async e => {
+    const replyBtn = e.target.closest('[data-reply-msg]');
+    if (replyBtn) {
+      const msg = state.messagesList.find(x => String(x.id) === replyBtn.dataset.replyMsg);
+      if (msg) openReplyDrawer(msg);
+      return;
+    }
     const toggleBtn = e.target.closest('[data-toggle-read]');
     if (toggleBtn) {
       try {

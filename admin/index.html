@@ -115,12 +115,12 @@
       <!-- ==================== VIEW 1: OVERVIEW ==================== -->
       <section id="view-overview" class="view">
         <div class="kpi-grid">
-          <div class="kpi-card is-accent">
+          <div class="kpi-card is-accent clickable" data-jump-view="members" title="Open Fan Club Members CRM">
             <span class="kpi-label">Total Members</span>
             <b class="kpi-val" id="kpiTotalMembers">–</b>
             <span class="kpi-meta" id="kpiMembersDelta">Loading…</span>
           </div>
-          <div class="kpi-card">
+          <div class="kpi-card clickable" data-jump-view="mails" title="Open Fan Letters &amp; Mails">
             <span class="kpi-label">Signups (24h/7d/30d)</span>
             <b class="kpi-val" id="kpiNewToday">–</b>
             <span class="kpi-meta" id="kpiNewBreakdown">Today · 7d · 30d</span>
@@ -276,10 +276,11 @@
                   <th class="sortable" data-sort="member_code">Member ID ↕</th>
                   <th class="sortable" data-sort="status">Status ↕</th>
                   <th class="sortable" data-sort="created_at">Joined Date ↕</th>
+                  <th>Respond</th>
                 </tr>
               </thead>
               <tbody id="membersTbody">
-                <tr><td colspan="8" class="cell-sub">Loading members…</td></tr>
+                <tr><td colspan="9" class="cell-sub">Loading members…</td></tr>
               </tbody>
             </table>
           </div>
@@ -297,13 +298,39 @@
       <!-- ==================== VIEW 3: MAILS & INBOX ==================== -->
       <section id="view-mails" class="view" hidden>
         <div class="subtabs" id="mailSubtabs" role="tablist">
-          <button type="button" class="subtab-btn active" data-mailtab="hostinger">📥 Live Hostinger Mailbox</button>
-          <button type="button" class="subtab-btn" data-mailtab="inquiries">✉ Website Form Inquiries</button>
+          <button type="button" class="subtab-btn active" data-mailtab="inquiries">✉ Website Form Inquiries</button>
           <button type="button" class="subtab-btn" data-mailtab="outgoing">⚡ Outgoing Email Logs</button>
+          <button type="button" class="subtab-btn" data-mailtab="hostinger">📥 Live Hostinger Mailbox</button>
         </div>
 
-        <!-- 3A. Live Hostinger Mailbox (IMAP) -->
-        <div id="mailpanel-hostinger" class="mailpanel">
+        <!-- 3A. Website Form Inquiries (messages table) -->
+        <div id="mailpanel-inquiries" class="mailpanel">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Website Contact &amp; Fan Letter Submissions</h2>
+                <p class="card-sub" id="inboxSummary">All letters &amp; inquiries submitted on dwaynejohnsonofficial.com — click Reply to respond directly</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <div class="pills" id="inboxFilterPills">
+                  <button type="button" class="pill-btn active" data-mfilter="all">All</button>
+                  <button type="button" class="pill-btn" data-mfilter="unread">Unread</button>
+                  <button type="button" class="pill-btn" data-mfilter="read">Read</button>
+                </div>
+                <button type="button" class="btn sm" id="exportMessagesBtn">↓ Export CSV</button>
+              </div>
+            </div>
+            <div class="toolbar">
+              <input type="search" id="inquirySearch" placeholder="Search name, email, phone, location, or message text…" aria-label="Search inquiries">
+            </div>
+            <div id="messagesList" class="msg-list">
+              <p class="cell-sub">Loading inquiries…</p>
+            </div>
+          </article>
+        </div>
+
+        <!-- 3B. Live Hostinger Mailbox (IMAP) -->
+        <div id="mailpanel-hostinger" class="mailpanel" hidden>
           <article class="card">
             <div class="card-head">
               <div>
@@ -327,29 +354,6 @@
                   <tr><td colspan="4" class="cell-sub">Click "Refresh Inbox" or wait for initial sync…</td></tr>
                 </tbody>
               </table>
-            </div>
-          </article>
-        </div>
-
-        <!-- 3B. Website Form Inquiries (messages table) -->
-        <div id="mailpanel-inquiries" class="mailpanel" hidden>
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">Website Contact &amp; Letter Inquiries</h2>
-                <p class="card-sub" id="inboxSummary">Messages submitted via /contact</p>
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <div class="pills" id="inboxFilterPills">
-                  <button type="button" class="pill-btn active" data-mfilter="all">All</button>
-                  <button type="button" class="pill-btn" data-mfilter="unread">Unread</button>
-                  <button type="button" class="pill-btn" data-mfilter="read">Read</button>
-                </div>
-                <button type="button" class="btn sm" id="exportMessagesBtn">↓ Export CSV</button>
-              </div>
-            </div>
-            <div id="messagesList" class="msg-list">
-              <p class="cell-sub">Loading inquiries…</p>
             </div>
           </article>
         </div>
@@ -483,9 +487,9 @@
   <button type="button" data-view="analytics"><span>◔</span>Analytics</button>
 </nav>
 
-<!-- ==================== MEMBER DETAIL DRAWER ==================== -->
+<!-- ==================== MEMBER DETAIL & DIRECT REPLY DRAWER ==================== -->
 <div id="memberDrawerBackdrop" class="drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="drawerMemberName">
-  <aside class="drawer">
+  <aside class="drawer" style="max-width:540px">
     <div class="drawer-head">
       <div>
         <span class="cell-sub mono" id="drawerMemberCode">#RFC-2026-0000</span>
@@ -494,20 +498,48 @@
       <button type="button" class="btn sm" id="closeDrawerBtn" aria-label="Close member drawer">✕</button>
     </div>
 
-    <div class="drawer-body">
+    <div class="drawer-body" id="memberDrawerBody">
+      <div class="drawer-section-title">Sign-Up Details Submitted</div>
       <div class="kv-grid">
         <div class="kv-box full"><small>Phone Number (Call or Copy)</small><span id="drawerPhone">—</span></div>
+        <div class="kv-box full"><small>Email Address</small><span id="drawerEmail">—</span></div>
         <div class="kv-box"><small>Age</small><span id="drawerAge">—</span></div>
         <div class="kv-box"><small>Location (Where From)</small><span id="drawerCountry">—</span></div>
-        <div class="kv-box full"><small>Email Address</small><span id="drawerEmail">—</span></div>
         <div class="kv-box full"><small>Detected Signup Location</small><span id="drawerSignupLocation">—</span></div>
-        <div class="kv-box"><small>Device &amp; Referrer</small><span id="drawerDeviceRef">—</span></div>
         <div class="kv-box"><small>Favorite Film / Era</small><span id="drawerFilm">—</span></div>
+        <div class="kv-box"><small>Card Style</small><span id="drawerCardStyle">—</span></div>
         <div class="kv-box"><small>Instagram / Social</small><span id="drawerInstagram">—</span></div>
-        <div class="kv-box"><small>Joined Date</small><span id="drawerJoined">—</span></div>
-        <div class="kv-box full"><small>Member Note</small><span id="drawerNote">—</span></div>
+        <div class="kv-box"><small>Device &amp; Referrer</small><span id="drawerDeviceRef">—</span></div>
+        <div class="kv-box full"><small>Joined Date</small><span id="drawerJoined">—</span></div>
+        <div class="kv-box full"><small>Personal Note / Message Submitted</small><span id="drawerNote">—</span></div>
       </div>
 
+      <!-- Direct Reply Composer -->
+      <form id="memberReplyForm" class="reply-box">
+        <div class="reply-box-head">
+          <strong>✉ Respond to Member Directly</strong>
+          <span class="cell-sub" id="memberReplyToBadge"></span>
+        </div>
+        <div class="field">
+          <label for="memberReplySubject">Subject</label>
+          <input type="text" id="memberReplySubject" maxlength="200" required>
+        </div>
+        <div class="field">
+          <label for="memberReplyMessage">Your Message</label>
+          <textarea id="memberReplyMessage" rows="4" maxlength="6000" placeholder="Write your personal reply to this Fan Club member…" required></textarea>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <span id="memberReplyStatus" class="reply-status"></span>
+          <button type="submit" class="btn primary sm" id="memberReplySendBtn">Send Reply →</button>
+        </div>
+      </form>
+
+      <div class="drawer-section-title">Email History With This Member</div>
+      <ul class="reply-history-list" id="memberEmailHistory">
+        <li class="cell-sub">Loading email history…</li>
+      </ul>
+
+      <div class="drawer-section-title">CRM Status &amp; Internal Notes</div>
       <div class="field">
         <label for="drawerStatusSelect">Membership Status</label>
         <select id="drawerStatusSelect">
@@ -520,7 +552,7 @@
 
       <div class="field">
         <label for="drawerAdminNotes">Private Admin Notes</label>
-        <textarea id="drawerAdminNotes" rows="4" placeholder="Add internal notes about this member (never visible publicly)…"></textarea>
+        <textarea id="drawerAdminNotes" rows="3" placeholder="Add internal notes about this member (never visible publicly)…"></textarea>
       </div>
     </div>
 
@@ -534,6 +566,55 @@
   </aside>
 </div>
 
+<!-- ==================== INQUIRY DETAILS & DIRECT REPLY DRAWER ==================== -->
+<div id="replyDrawerBackdrop" class="drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="replyDrawerName">
+  <aside class="drawer" style="max-width:560px">
+    <div class="drawer-head">
+      <div>
+        <span class="cell-sub mono" id="replyDrawerRef">—</span>
+        <h3 id="replyDrawerName">Submission Details &amp; Reply</h3>
+      </div>
+      <button type="button" class="btn sm" id="closeReplyDrawerBtn" aria-label="Close reply drawer">✕</button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="drawer-section-title">Details Submitted</div>
+      <div class="kv-grid">
+        <div class="kv-box full"><small>Email Address</small><span id="replyDrawerEmail">—</span></div>
+        <div class="kv-box full"><small>Phone Number</small><span id="replyDrawerPhone">—</span></div>
+        <div class="kv-box"><small>Location</small><span id="replyDrawerCountry">—</span></div>
+        <div class="kv-box"><small>Submitted Date</small><span id="replyDrawerDate">—</span></div>
+        <div class="kv-box full"><small>Topic / Subject</small><span id="replyDrawerSubjectMeta">—</span></div>
+        <div class="kv-box full"><small>Original Message / Letter</small><span id="replyDrawerOriginalMsg" style="white-space:pre-wrap">—</span></div>
+      </div>
+
+      <form id="inquiryReplyForm" class="reply-box">
+        <div class="reply-box-head">
+          <strong>✉ Send Direct Email Reply</strong>
+          <span class="cell-sub">Replies go from fanclub@dwaynejohnsonofficial.com</span>
+        </div>
+        <div class="field">
+          <label for="inquiryReplySubject">Reply Subject</label>
+          <input type="text" id="inquiryReplySubject" maxlength="200" required>
+        </div>
+        <div class="field">
+          <label for="inquiryReplyMessage">Your Response</label>
+          <textarea id="inquiryReplyMessage" rows="5" maxlength="6000" placeholder="Write your response to this person…" required></textarea>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <span id="inquiryReplyStatus" class="reply-status"></span>
+          <button type="submit" class="btn primary sm" id="inquiryReplySendBtn">Send Reply →</button>
+        </div>
+      </form>
+
+      <div class="drawer-section-title">Past Emails Sent to This Person</div>
+      <ul class="reply-history-list" id="inquiryEmailHistory">
+        <li class="cell-sub">Loading email history…</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+
 <!-- ==================== IMAP EMAIL READER DRAWER ==================== -->
 <div id="emailReaderBackdrop" class="drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="readerSubject">
   <aside class="drawer" style="max-width:600px">
@@ -542,7 +623,10 @@
         <span class="cell-sub" id="readerDate">—</span>
         <h3 id="readerSubject" style="word-break:break-word">Email Message</h3>
       </div>
-      <button type="button" class="btn sm" id="closeReaderBtn" aria-label="Close email reader">✕</button>
+      <div style="display:flex;gap:8px;flex-shrink:0">
+        <button type="button" class="btn primary sm" id="readerReplyBtn">✉ Reply</button>
+        <button type="button" class="btn sm" id="closeReaderBtn" aria-label="Close email reader">✕</button>
+      </div>
     </div>
     <div class="drawer-body">
       <div class="kv-grid">

@@ -53,14 +53,60 @@
   const grow = () => { msg.style.height = 'auto'; msg.style.height = msg.scrollHeight + 'px'; count.textContent = `${msg.value.length} / 4000`; };
   msg.addEventListener('input', grow);
 
+  const FAKE_SUBSCRIBERS = new Set([
+    '0000000', '00000000', '000000000', '0000000000',
+    '1111111', '11111111', '1111111111',
+    '1234567', '12345678', '123456789', '1234567890',
+    '0123456', '01234567', '012345678', '0123456789',
+    '9876543', '98765432', '987654321', '9876543210',
+    '5555555', '5555555555', '9999999', '9999999999'
+  ]);
+
+  function normalizeAndValidatePhone(rawPhone, dialCode) {
+    const raw = String(rawPhone || '').trim();
+    if (!raw || !/^[+]?[\d\s\-().]+$/.test(raw)) return { ok: false, e164: '' };
+    let e164 = '';
+    let subscriberDigits = '';
+    if (raw.startsWith('+')) {
+      const digits = raw.replace(/\D/g, '');
+      if (digits.length < 7 || digits.length > 15) return { ok: false, e164: '' };
+      e164 = `+${digits}`;
+      subscriberDigits = digits;
+    } else {
+      const codeDigits = String(dialCode || '').replace(/\D/g, '');
+      let localDigits = raw.replace(/\D/g, '');
+      if (codeDigits && codeDigits !== '1' && localDigits.startsWith('0') && localDigits.length >= 8) {
+        localDigits = localDigits.slice(1);
+      }
+      if (localDigits.length < 7) return { ok: false, e164: '' };
+      const fullDigits = codeDigits ? `${codeDigits}${localDigits}` : localDigits;
+      if (fullDigits.length < 7 || fullDigits.length > 15) return { ok: false, e164: '' };
+      e164 = `+${fullDigits}`;
+      subscriberDigits = localDigits;
+    }
+    if (/^(\d)\1+$/.test(subscriberDigits) || FAKE_SUBSCRIBERS.has(subscriberDigits)) {
+      return { ok: false, e164: '' };
+    }
+    return { ok: true, e164 };
+  }
+
   const err = $('#letterError');
   form.addEventListener('submit', async e => {
     e.preventDefault();
     err.textContent = '';
     const bad = [...form.querySelectorAll('[required]')].find(f => !f.value.trim() || !f.checkValidity());
     if (bad) {
-      err.textContent = bad.name === 'email' ? 'That email address doesn’t look right.' : bad.name === 'message' ? 'Your letter is empty.' : 'Please sign with your name.';
+      if (bad.name === 'email') err.textContent = 'That email address doesn’t look right.';
+      else if (bad.name === 'phone') err.textContent = 'A valid phone number is required to send your message.';
+      else if (bad.name === 'from') err.textContent = 'Please enter where you are writing from (City & Country).';
+      else if (bad.name === 'message') err.textContent = 'Your letter is empty.';
+      else err.textContent = 'Please sign with your full name.';
       bad.focus(); return;
+    }
+    const phoneCheck = normalizeAndValidatePhone(form.phone?.value, form.dialCode?.value);
+    if (!phoneCheck.ok) {
+      err.textContent = 'A valid phone number is required to send your message (at least 7 real digits).';
+      form.phone?.focus(); return;
     }
     const data = Object.fromEntries(new FormData(form)); data.share = form.share.checked;
     const send = form.querySelector('.contact-send'); send.disabled = true; send.textContent = 'Sending…';
@@ -70,6 +116,7 @@
         submissionType: `Fan letter · ${to}`,
         fullName: data.name.trim(),
         email: data.email.trim(),
+        phone: phoneCheck.e164,
         country: data.from?.trim() || 'Global',
         favoriteEra: to,
         message: data.message.trim(),

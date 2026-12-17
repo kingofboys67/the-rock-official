@@ -15,7 +15,7 @@
   const state = {
     admin: null,
     activeView: 'overview',
-    activeMailTab: 'inquiries',
+    activeMailTab: 'hostinger',
     range: '7d',
     autoRefresh: true,
     countdown: 30,
@@ -39,6 +39,8 @@
     messagesList: [],
     activeInquiry: null,
     activeImapEmail: null,
+    imapQuery: { filter: 'real', search: '', page: 1, limit: 30 },
+    imapData: null,
     imapLoaded: false,
     trendChart: null,
     deviceChart: null
@@ -583,10 +585,17 @@
     btn.disabled = true;
     btn.textContent = 'Syncing…';
     try {
-      const data = await api('/api/admin/inbox');
+      const sp = new URLSearchParams({
+        page: String(state.imapQuery.page),
+        limit: String(state.imapQuery.limit),
+        filter: state.imapQuery.filter,
+        search: state.imapQuery.search
+      });
+      const data = await api(`/api/admin/inbox?${sp.toString()}`);
       state.imapLoaded = true;
+      state.imapData = data;
       $('#imapMailboxLabel').textContent = data.configured
-        ? `Connected to ${data.mailbox} (${data.emails?.length || 0} recent messages)`
+        ? `Connected to ${data.mailbox} · ${data.total ?? 0} matching mails (${data.mailboxTotal ?? data.total ?? 0} total in INBOX · ${data.unreadCount ?? 0} unread)`
         : 'Hostinger IMAP not configured yet';
 
       if (!data.configured && data.notice) {
@@ -599,16 +608,27 @@
         notice.hidden = true;
       }
 
+      const curPage = data.page || 1;
+      const totalPages = data.totalPages || 1;
+      $('#imapPagerInfo').textContent = `Page ${curPage} of ${totalPages} (${data.total ?? 0} emails)`;
+      $('#imapPrevBtn').disabled = curPage <= 1;
+      $('#imapNextBtn').disabled = curPage >= totalPages;
+
       const list = data.emails || [];
       tbody.innerHTML = list.length
-        ? list.map(e => `
+        ? list.map(e => {
+          const replySub = e.replyTo && e.replyTo.toLowerCase() !== e.from.toLowerCase()
+            ? `<div class="cell-sub" style="color:var(--lime)">Fan: ${esc(e.replyTo)}</div>`
+            : '';
+          return `
           <tr class="clickable imap-row ${e.unread ? 'unread' : ''}" data-imap-uid="${esc(e.uid)}">
             <td><span class="badge ${e.unread ? 'active' : 'neutral'}">${e.unread ? 'Unread' : 'Read'}</span></td>
-            <td style="max-width:240px;word-break:break-word"><strong>${esc(e.from)}</strong></td>
+            <td style="max-width:260px;word-break:break-word"><strong>${esc(e.from)}</strong>${replySub}</td>
             <td>${esc(e.subject)}</td>
             <td style="white-space:nowrap">${esc(formatTime(e.date))}</td>
-          </tr>`).join('')
-        : `<tr><td colspan="4" class="cell-sub">${data.configured ? 'Your Hostinger INBOX has no messages yet.' : 'Configure IMAP_* env vars in Vercel to view incoming Hostinger emails here.'}</td></tr>`;
+          </tr>`;
+        }).join('')
+        : `<tr><td colspan="4" class="cell-sub">${data.configured ? 'No emails match this filter in your Hostinger INBOX.' : 'Configure IMAP_* env vars in Vercel to view incoming Hostinger emails here.'}</td></tr>`;
     } catch (err) {
       notice.textContent = err.message || 'Could not load Hostinger IMAP inbox.';
       notice.hidden = false;
@@ -621,6 +641,7 @@
   async function openImapEmail(uid) {
     $('#readerSubject').textContent = 'Loading message…';
     $('#readerFrom').textContent = '—';
+    $('#readerReplyToBox').hidden = true;
     $('#readerTo').textContent = '—';
     $('#readerDate').textContent = '—';
     $('#readerBodyWrap').textContent = 'Fetching full email body from Hostinger…';
@@ -632,6 +653,12 @@
       state.activeImapEmail = em;
       $('#readerSubject').textContent = em.subject || '(No Subject)';
       $('#readerFrom').textContent = em.from || '—';
+      if (em.replyTo) {
+        $('#readerReplyTo').textContent = em.replyTo;
+        $('#readerReplyToBox').hidden = false;
+      } else {
+        $('#readerReplyToBox').hidden = true;
+      }
       $('#readerTo').textContent = em.to || '—';
       $('#readerDate').textContent = formatTime(em.date);
       if (em.html) {
@@ -915,10 +942,13 @@
   $('#readerReplyBtn').addEventListener('click', () => {
     if (!state.activeImapEmail) return;
     const em = state.activeImapEmail;
+    const targetAddr = extractEmailAddress(em.replyTo || em.from || '');
+    const subjNameMatch = String(em.subject || '').match(/^\[[^\]]+\]\s*(.+?)\s+[—–-]/);
+    const displayName = subjNameMatch ? subjNameMatch[1].trim() : (em.replyTo || em.from || 'Email Sender');
     closeEmailReader();
     openReplyDrawer({
-      name: em.from || 'Email Sender',
-      email: extractEmailAddress(em.from || ''),
+      name: displayName,
+      email: targetAddr,
       phone: '',
       country: 'Hostinger Mailbox',
       subject: em.subject || 'Your Email',
@@ -1079,6 +1109,29 @@
 
   // IMAP & Mails Listeners
   $('#refreshImapBtn').addEventListener('click', () => loadImapInbox());
+  $$('#imapFilterPills .pill-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.imapQuery.filter = btn.dataset.ifilter;
+      state.imapQuery.page = 1;
+      $$('#imapFilterPills .pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+      loadImapInbox();
+    });
+  });
+  let imapSearchTimer = null;
+  $('#imapSearch')?.addEventListener('input', e => {
+    clearTimeout(imapSearchTimer);
+    imapSearchTimer = setTimeout(() => {
+      state.imapQuery.search = e.target.value.trim();
+      state.imapQuery.page = 1;
+      loadImapInbox();
+    }, 280);
+  });
+  $('#imapPrevBtn')?.addEventListener('click', () => {
+    if (state.imapQuery.page > 1) { state.imapQuery.page--; loadImapInbox(); }
+  });
+  $('#imapNextBtn')?.addEventListener('click', () => {
+    if (state.imapData && state.imapQuery.page < state.imapData.totalPages) { state.imapQuery.page++; loadImapInbox(); }
+  });
   $('#imapTbody').addEventListener('click', e => {
     const tr = e.target.closest('tr[data-imap-uid]');
     if (tr) openImapEmail(tr.dataset.imapUid);

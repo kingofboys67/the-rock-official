@@ -298,13 +298,60 @@
       <!-- ==================== VIEW 3: MAILS & INBOX ==================== -->
       <section id="view-mails" class="view" hidden>
         <div class="subtabs" id="mailSubtabs" role="tablist">
-          <button type="button" class="subtab-btn active" data-mailtab="inquiries">✉ Website Form Inquiries</button>
+          <button type="button" class="subtab-btn active" data-mailtab="hostinger">📥 Live Hostinger Mailbox</button>
+          <button type="button" class="subtab-btn" data-mailtab="inquiries">✉ Website Form Inquiries</button>
           <button type="button" class="subtab-btn" data-mailtab="outgoing">⚡ Outgoing Email Logs</button>
-          <button type="button" class="subtab-btn" data-mailtab="hostinger">📥 Live Hostinger Mailbox</button>
         </div>
 
-        <!-- 3A. Website Form Inquiries (messages table) -->
-        <div id="mailpanel-inquiries" class="mailpanel">
+        <!-- 3A. Live Hostinger Mailbox (IMAP) -->
+        <div id="mailpanel-hostinger" class="mailpanel">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Live Hostinger Mailbox (Past &amp; Incoming Mails)</h2>
+                <p class="card-sub" id="imapMailboxLabel">Syncing all emails from imap.hostinger.com…</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <div class="pills" id="imapFilterPills">
+                  <button type="button" class="pill-btn active" data-ifilter="real">Fan &amp; Real</button>
+                  <button type="button" class="pill-btn" data-ifilter="signups">Signups</button>
+                  <button type="button" class="pill-btn" data-ifilter="letters">Letters</button>
+                  <button type="button" class="pill-btn" data-ifilter="all">All</button>
+                </div>
+                <button type="button" class="btn sm primary" id="refreshImapBtn">↻ Refresh Inbox</button>
+              </div>
+            </div>
+            <div class="toolbar">
+              <input type="search" id="imapSearch" placeholder="Search sender, fan email, subject, or member ID across your mailbox…" aria-label="Search Hostinger mailbox">
+            </div>
+            <div id="imapNotice" class="imap-notice" hidden></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Status</th>
+                    <th>From / Fan Email</th>
+                    <th>Subject</th>
+                    <th>Date</th>
+                  </tr>
+                </thead>
+                <tbody id="imapTbody">
+                  <tr><td colspan="4" class="cell-sub">Syncing Hostinger mailbox…</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span id="imapPagerInfo">Page 1 of 1</span>
+              <div class="pager-btns">
+                <button type="button" class="btn sm" id="imapPrevBtn">← Prev</button>
+                <button type="button" class="btn sm" id="imapNextBtn">Next →</button>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- 3B. Website Form Inquiries (messages table) -->
+        <div id="mailpanel-inquiries" class="mailpanel" hidden>
           <article class="card">
             <div class="card-head">
               <div>
@@ -325,35 +372,6 @@
             </div>
             <div id="messagesList" class="msg-list">
               <p class="cell-sub">Loading inquiries…</p>
-            </div>
-          </article>
-        </div>
-
-        <!-- 3B. Live Hostinger Mailbox (IMAP) -->
-        <div id="mailpanel-hostinger" class="mailpanel" hidden>
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">Live Hostinger Mailbox (IMAP)</h2>
-                <p class="card-sub" id="imapMailboxLabel">Syncing incoming mail from imap.hostinger.com…</p>
-              </div>
-              <button type="button" class="btn sm primary" id="refreshImapBtn">↻ Refresh Inbox</button>
-            </div>
-            <div id="imapNotice" class="imap-notice" hidden></div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Status</th>
-                    <th>From</th>
-                    <th>Subject</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
-                <tbody id="imapTbody">
-                  <tr><td colspan="4" class="cell-sub">Click "Refresh Inbox" or wait for initial sync…</td></tr>
-                </tbody>
-              </table>
             </div>
           </article>
         </div>
@@ -631,6 +649,7 @@
     <div class="drawer-body">
       <div class="kv-grid">
         <div class="kv-box full"><small>From</small><span id="readerFrom">—</span></div>
+        <div class="kv-box full" id="readerReplyToBox" hidden><small>Fan Reply-To Email</small><span id="readerReplyTo">—</span></div>
         <div class="kv-box full"><small>To</small><span id="readerTo">—</span></div>
       </div>
       <div id="readerBodyWrap" class="imap-body-box">Loading message…</div>

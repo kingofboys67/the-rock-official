@@ -1058,7 +1058,7 @@ export async function getOverviewAndAnalytics(range = '7d') {
                COUNT(*)::int AS visitors
         FROM site_events
         WHERE event_type = 'page_view' AND created_at >= NOW() - INTERVAL '${interval}'
-        GROUP BY city, region, country ORDER BY visitors DESC LIMIT 20
+        GROUP BY 1, 2, 3 ORDER BY visitors DESC LIMIT 20
       `),
       pool.query(`
         SELECT COALESCE(NULLIF(signup_city, ''), '') AS city,
@@ -1067,7 +1067,7 @@ export async function getOverviewAndAnalytics(range = '7d') {
                COUNT(*)::int AS signups
         FROM members
         WHERE status <> 'spam' AND created_at >= NOW() - INTERVAL '${interval}'
-        GROUP BY city, region, country ORDER BY signups DESC LIMIT 20
+        GROUP BY 1, 2, 3 ORDER BY signups DESC LIMIT 20
       `),
       pool.query(`
         SELECT referrer, COUNT(*)::int AS count

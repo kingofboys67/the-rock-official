@@ -27,8 +27,8 @@ export function escapeHtml(str) {
 
 export function getMailConfig() {
   const resendApiKey = process.env.RESEND_API_KEY || '';
-  const smtpUser = process.env.HOSTINGER_SMTP_USER || '';
-  const smtpPass = process.env.HOSTINGER_SMTP_PASS || '';
+  const smtpUser = process.env.HOSTINGER_SMTP_USER || process.env.IMAP_USER || '';
+  const smtpPass = process.env.HOSTINGER_SMTP_PASS || process.env.IMAP_PASS || '';
   const smtpHost = process.env.HOSTINGER_SMTP_HOST || 'smtp.hostinger.com';
   const smtpPort = Number(process.env.HOSTINGER_SMTP_PORT || 465);
   const inbox = process.env.FANCLUB_INBOX || process.env.HOSTINGER_RECEIVER_EMAIL || smtpUser || DEFAULT_INBOX_ADDRESS;
@@ -38,6 +38,25 @@ export function getMailConfig() {
   const configured = Boolean((resendApiKey || (smtpUser && smtpPass)) && inbox && fromHeader);
   const provider = resendApiKey ? 'resend' : (smtpUser && smtpPass ? 'hostinger-smtp' : 'unconfigured');
   return { resendApiKey, smtpUser, smtpPass, smtpHost, smtpPort, inbox, fromAddr, fromHeader, configured, provider };
+}
+
+export function htmlToPlainText(html = '') {
+  return String(html || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|tr|h[1-6]|li)>/gi, '\n')
+    .replace(/<td[^>]*>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 export function buildAdminHostingerEmailHtml({
@@ -255,7 +274,9 @@ export function buildTestEmailHtml({ recipient, triggeredBy, timestamp }) {
 </html>`;
 }
 
-async function sendResendEmail(apiKey, payload) {
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function sendResendEmail(apiKey, payload, attempt = 0) {
   try {
     const response = await fetch(RESEND_ENDPOINT, {
       method: 'POST',
@@ -266,6 +287,10 @@ async function sendResendEmail(apiKey, payload) {
       body: JSON.stringify(payload)
     });
     const data = await response.json().catch(() => ({}));
+    if ((response.status === 429 || response.status >= 500) && attempt < 2) {
+      await sleep(700 * (attempt + 1));
+      return sendResendEmail(apiKey, payload, attempt + 1);
+    }
     return {
       ok: response.ok,
       status: response.status,
@@ -275,6 +300,10 @@ async function sendResendEmail(apiKey, payload) {
       data
     };
   } catch (err) {
+    if (attempt < 2) {
+      await sleep(700 * (attempt + 1));
+      return sendResendEmail(apiKey, payload, attempt + 1);
+    }
     return {
       ok: false,
       status: 502,
@@ -350,7 +379,7 @@ function sendHostingerSmtpEmail({ host, port, user, pass }, { fromHeaderStr, fro
   });
 }
 
-export async function dispatchEmail({ to, cc, replyTo, subject, html }) {
+export async function dispatchEmail({ to, cc, replyTo, subject, html, text, entityRefId }) {
   const cfg = getMailConfig();
   if (!cfg.configured) {
     return {
@@ -363,16 +392,39 @@ export async function dispatchEmail({ to, cc, replyTo, subject, html }) {
     };
   }
   const toList = Array.isArray(to) ? to : [to];
+  const plainText = text || htmlToPlainText(html);
+
   if (cfg.resendApiKey) {
-    return sendResendEmail(cfg.resendApiKey, {
+    const resendRes = await sendResendEmail(cfg.resendApiKey, {
       from: cfg.fromHeader,
       to: toList,
       ...(cc && cc.length ? { cc } : {}),
       ...(replyTo ? { reply_to: replyTo } : {}),
       subject,
-      html
+      html,
+      text: plainText,
+      headers: {
+        'X-Entity-Ref-ID': entityRefId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      }
     });
+    if (resendRes.ok || !(cfg.smtpUser && cfg.smtpPass)) {
+      return resendRes;
+    }
+    // Automatic fallback to Hostinger SMTP if Resend failed
+    const smtpFallback = await sendHostingerSmtpEmail(
+      { host: cfg.smtpHost, port: cfg.smtpPort, user: cfg.smtpUser, pass: cfg.smtpPass },
+      {
+        fromHeaderStr: `${CLUB} <${cfg.smtpUser}>`,
+        fromAddr: cfg.smtpUser,
+        toAddr: toList[0],
+        replyTo,
+        subject,
+        html
+      }
+    );
+    return smtpFallback.ok ? smtpFallback : resendRes;
   }
+
   return sendHostingerSmtpEmail(
     { host: cfg.smtpHost, port: cfg.smtpPort, user: cfg.smtpUser, pass: cfg.smtpPass },
     {

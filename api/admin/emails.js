@@ -4,7 +4,7 @@
 
 import { parseJsonBody, requireAdmin } from '../_lib/auth.js';
 import { getEmailLogById, listEmailLogs, logEmail, updateMessage } from '../_lib/db.js';
-import { buildAdminReplyEmailHtml, buildTestEmailHtml, CLUB, dispatchEmail, getMailConfig } from '../_lib/mailer.js';
+import { buildAdminReplyEmailHtml, buildTestEmailHtml, CLUB, dispatchEmail, getMailConfig, RESEND_ENDPOINT } from '../_lib/mailer.js';
 import { syncHistoricalResendData } from '../_lib/resend-sync.js';
 
 export default async function handler(req, res) {
@@ -36,6 +36,43 @@ export default async function handler(req, res) {
       const body = parseJsonBody(req);
       if (!body || !body.action) {
         return res.status(400).json({ ok: false, error: 'Action is required ("retry" or "send_test").' });
+      }
+
+      if (body.action === 'check_delivery') {
+        const cfg = getMailConfig();
+        if (!cfg.resendApiKey) {
+          return res.status(400).json({ ok: false, error: 'RESEND_API_KEY is not configured.' });
+        }
+        const hdrs = { Authorization: `Bearer ${cfg.resendApiKey}` };
+        const [domResp, recentLogs] = await Promise.all([
+          fetch('https://api.resend.com/domains', { headers: hdrs }).then(r => r.json()).catch(() => ({})),
+          listEmailLogs({ limit: Math.min(12, Math.max(1, Number(body.limit || 8))) })
+        ]);
+        const domains = (domResp.data || [])
+          .filter(d => String(d.name || '').toLowerCase().includes('dwayne'))
+          .map(d => ({ name: d.name, status: d.status, region: d.region }));
+
+        const deliveries = [];
+        const idsToCheck = Array.isArray(body.ids) && body.ids.length
+          ? body.ids.slice(0, 8)
+          : (recentLogs.emails || []).map(e => e.provider_message_id).filter(Boolean).slice(0, 6);
+
+        for (const id of idsToCheck) {
+          const r = await fetch(`${RESEND_ENDPOINT}/${encodeURIComponent(id)}`, { headers: hdrs })
+            .then(x => x.json())
+            .catch(err => ({ error: err?.message }));
+          deliveries.push({
+            id,
+            to: r.to,
+            from: r.from,
+            subject: r.subject,
+            last_event: r.last_event || r.message || r.error || 'unknown',
+            created_at: r.created_at
+          });
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+
+        return res.status(200).json({ ok: true, domains, deliveries });
       }
 
       if (body.action === 'sync_resend') {

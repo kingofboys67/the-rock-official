@@ -316,19 +316,30 @@ export default async function handler(req, res) {
     html: adminHtml,
     email_type: isLetter ? 'letter_admin' : 'signup_admin'
   };
+  const applicantText = isLetter
+    ? `Hi ${firstName},\n\nThanks for writing to ${CLUB}. Your letter (#${applicationId}) arrived safely, and if you asked a question we will reply to this email address (${email}).\n\nVisit the website: ${getSiteUrl() || 'https://dwaynejohnsonofficial.com'}\n\n${CLUB}`
+    : `Welcome to ${CLUB}, ${firstName}!\n\nYou're officially registered in the Dwayne Johnson Fan Club Inner Circle.\n\nOfficial Member Pass:\n- Member ID: #${applicationId}\n- Full Name: ${fullName}\n- Email: ${email}\n- Phone: ${phone}\n- Age: ${age ?? '—'}\n- Location: ${country}\n- Favorite Era / Film: ${favoriteEra || 'Attitude Era / The Final Boss'}\n\nVisit the Fan Club: ${getSiteUrl() || 'https://dwaynejohnsonofficial.com'}\n\nIf you have any questions, simply reply to this email.\n\n${CLUB}`;
+
   const applicantPayload = {
     to: email,
     replyTo: mailCfg.inbox,
     subject: applicantSubject,
     html: applicantHtml,
+    text: applicantText,
+    entityRefId: `${applicationId}-welcome-${Date.now()}`,
     email_type: isLetter ? 'letter_receipt' : 'welcome'
   };
 
-  const [adminResult, applicantResult] = await Promise.all([
-    dispatchEmail(adminPayload),
+  // Send the fan's Welcome Email FIRST, then send the Admin notification cleanly (avoids Resend 2-req/sec burst collisions)
+  const [applicantResult] = await Promise.all([
     dispatchEmail(applicantPayload),
     dbPersistPromise
   ]);
+  await new Promise(r => setTimeout(r, 300));
+  const adminResult = await dispatchEmail({
+    ...adminPayload,
+    entityRefId: `${applicationId}-admin-${Date.now()}`
+  });
 
   // 2. Log both email attempts (sent or failed) to `email_logs`
   await Promise.all([

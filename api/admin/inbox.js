@@ -422,11 +422,19 @@ export default async function handler(req, res) {
     const all = [];
     let mailboxTotal = 0;
 
-    for (const folderPath of selected) {
-      const resFolder = await scanFolderEnvelopes(client, folderPath, 500);
-      folderCounts[folderPath] = resFolder.exists;
-      mailboxTotal += resFolder.exists;
-      all.push(...resFolder.items);
+    if (filter === 'sent') {
+      const sentPath = allFolders.find(f => /(^|\.)sent$/i.test(f)) || 'INBOX.Sent';
+      const resSent = await scanFolderEnvelopes(client, sentPath, 500);
+      folderCounts[sentPath] = resSent.exists;
+      mailboxTotal = resSent.exists;
+      all.push(...resSent.items.map(item => ({ ...item, isSent: true })));
+    } else {
+      for (const folderPath of selected) {
+        const resFolder = await scanFolderEnvelopes(client, folderPath, 500);
+        folderCounts[folderPath] = resFolder.exists;
+        mailboxTotal += resFolder.exists;
+        all.push(...resFolder.items);
+      }
     }
 
     all.sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -442,7 +450,7 @@ export default async function handler(req, res) {
 
     if (search) {
       filtered = filtered.filter(e =>
-        `${e.from} ${e.replyTo} ${e.subject} ${e.folder}`.toLowerCase().includes(search)
+        `${e.from} ${e.to} ${e.replyTo} ${e.subject} ${e.folder}`.toLowerCase().includes(search)
       );
     }
 

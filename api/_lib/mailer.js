@@ -379,7 +379,7 @@ function sendHostingerSmtpEmail({ host, port, user, pass }, { fromHeaderStr, fro
   });
 }
 
-export async function dispatchEmail({ to, cc, replyTo, subject, html, text, entityRefId }) {
+export async function dispatchEmail({ to, cc, replyTo, fromEmail, fromName, subject, html, text, entityRefId }) {
   const cfg = getMailConfig();
   if (!cfg.configured) {
     return {
@@ -393,10 +393,12 @@ export async function dispatchEmail({ to, cc, replyTo, subject, html, text, enti
   }
   const toList = Array.isArray(to) ? to : [to];
   const plainText = text || htmlToPlainText(html);
+  const effectiveFromAddr = String(fromEmail || cfg.fromAddr).trim();
+  const effectiveFromHeader = `${fromName || CLUB} <${effectiveFromAddr}>`;
 
   if (cfg.resendApiKey) {
     const resendRes = await sendResendEmail(cfg.resendApiKey, {
-      from: cfg.fromHeader,
+      from: effectiveFromHeader,
       to: toList,
       ...(cc && cc.length ? { cc } : {}),
       ...(replyTo ? { reply_to: replyTo } : {}),
@@ -414,7 +416,7 @@ export async function dispatchEmail({ to, cc, replyTo, subject, html, text, enti
     const smtpFallback = await sendHostingerSmtpEmail(
       { host: cfg.smtpHost, port: cfg.smtpPort, user: cfg.smtpUser, pass: cfg.smtpPass },
       {
-        fromHeaderStr: `${CLUB} <${cfg.smtpUser}>`,
+        fromHeaderStr: `${fromName || CLUB} <${cfg.smtpUser}>`,
         fromAddr: cfg.smtpUser,
         toAddr: toList[0],
         replyTo,
@@ -428,7 +430,7 @@ export async function dispatchEmail({ to, cc, replyTo, subject, html, text, enti
   return sendHostingerSmtpEmail(
     { host: cfg.smtpHost, port: cfg.smtpPort, user: cfg.smtpUser, pass: cfg.smtpPass },
     {
-      fromHeaderStr: `${CLUB} <${cfg.smtpUser}>`,
+      fromHeaderStr: `${fromName || CLUB} <${cfg.smtpUser}>`,
       fromAddr: cfg.smtpUser,
       toAddr: toList[0],
       replyTo,
@@ -436,4 +438,160 @@ export async function dispatchEmail({ to, cc, replyTo, subject, html, text, enti
       html
     }
   );
+}
+
+export async function dispatchBatchEmails(items) {
+  const cfg = getMailConfig();
+  if (!cfg.resendApiKey) {
+    // Fallback to sequential single dispatch if only SMTP is configured
+    const results = [];
+    for (const item of items) {
+      const r = await dispatchEmail(item);
+      results.push({ to: Array.isArray(item.to) ? item.to[0] : item.to, ok: r.ok, id: r.messageId, error: r.error, provider: r.provider });
+    }
+    return results;
+  }
+
+  const results = [];
+  const chunkSize = 100;
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    const payloads = chunk.map(item => {
+      const toList = Array.isArray(item.to) ? item.to : [item.to];
+      const effectiveFromAddr = String(item.fromEmail || cfg.fromAddr).trim();
+      const effectiveFromHeader = `${item.fromName || CLUB} <${effectiveFromAddr}>`;
+      return {
+        from: effectiveFromHeader,
+        to: toList,
+        ...(item.replyTo ? { reply_to: item.replyTo } : {}),
+        subject: item.subject,
+        html: item.html,
+        text: item.text || htmlToPlainText(item.html),
+        headers: {
+          'X-Entity-Ref-ID': item.entityRefId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        }
+      };
+    });
+
+    let ok = false;
+    let data = {};
+    let errMsg = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await fetch(`${RESEND_ENDPOINT}/batch`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cfg.resendApiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(payloads)
+        });
+        data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          ok = true;
+          break;
+        }
+        errMsg = data?.message || `Resend batch HTTP ${res.status}`;
+        if ((res.status === 429 || res.status >= 500) && attempt < 2) {
+          await sleep(700 * (attempt + 1));
+          continue;
+        }
+        break;
+      } catch (err) {
+        errMsg = err?.message || 'Resend batch network error';
+        if (attempt < 2) await sleep(700 * (attempt + 1));
+      }
+    }
+
+    const ids = Array.isArray(data?.data) ? data.data : [];
+    chunk.forEach((item, idx) => {
+      const toAddr = Array.isArray(item.to) ? item.to[0] : item.to;
+      results.push({
+        to: toAddr,
+        ok,
+        id: ids[idx]?.id || '',
+        error: ok ? '' : errMsg,
+        provider: 'resend'
+      });
+    });
+    if (i + chunkSize < items.length) await sleep(500);
+  }
+  return results;
+}
+
+function buildRawMimeMessage({ fromHeader, to, replyTo, subject, html, text }) {
+  const boundary = `----=_Part_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const b64Subj = `=?UTF-8?B?${Buffer.from(String(subject || ''), 'utf8').toString('base64')}?=`;
+  const plainText = text || htmlToPlainText(html);
+  const b64Text = Buffer.from(plainText, 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  const b64Html = Buffer.from(String(html || ''), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  const toHeader = Array.isArray(to) ? to.join(', ') : String(to || '');
+  const msgId = `<${Date.now()}.${Math.random().toString(36).slice(2, 10)}@dwaynejohnsonofficial.com>`;
+
+  return [
+    `From: ${fromHeader}`,
+    `To: ${toHeader}`,
+    replyTo ? `Reply-To: ${replyTo}` : null,
+    `Subject: ${b64Subj}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: ${msgId}`,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    b64Text,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    b64Html,
+    '',
+    `--${boundary}--`,
+    ''
+  ].filter(line => line !== null).join('\r\n');
+}
+
+export async function appendToHostingerSent({ fromHeader, to, replyTo, subject, html, text }) {
+  const host = String(process.env.IMAP_HOST || 'imap.hostinger.com').trim();
+  const port = Number(process.env.IMAP_PORT || 993);
+  const user = String(process.env.IMAP_USER || process.env.HOSTINGER_SMTP_USER || '').trim();
+  const pass = String(process.env.IMAP_PASS || process.env.HOSTINGER_SMTP_PASS || '').trim();
+  if (!host || !port || !user || !pass) {
+    return { ok: false, skipped: true, error: 'Hostinger IMAP not configured' };
+  }
+
+  let client = null;
+  try {
+    const { ImapFlow } = await import('imapflow');
+    client = new ImapFlow({
+      host,
+      port,
+      secure: port === 993,
+      auth: { user, pass },
+      logger: false,
+      connectionTimeout: 8000,
+      greetingTimeout: 6000,
+      socketTimeout: 10000
+    });
+    await client.connect();
+    const boxes = await client.list().catch(() => []);
+    const sentBox = boxes.find(b => b.specialUse === '\\Sent') ||
+      boxes.find(b => /(^|\.)sent$/i.test(b.path) || /^sent/i.test(b.name));
+    const folderPath = sentBox?.path || 'INBOX.Sent';
+
+    const rawMime = buildRawMimeMessage({ fromHeader, to, replyTo, subject, html, text });
+    await client.append(folderPath, rawMime, ['\\Seen'], new Date());
+    return { ok: true, folder: folderPath };
+  } catch (err) {
+    console.warn('[mailer] appendToHostingerSent warning:', err?.message || err);
+    return { ok: false, error: err?.message || 'Could not save to Sent Mail' };
+  } finally {
+    if (client) {
+      try { await client.logout(); } catch {}
+    }
+  }
 }

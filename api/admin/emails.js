@@ -1,11 +1,27 @@
 // /api/admin/emails
 // GET  -> Full log of automated emails (status filter, search, delivery rate summary)
-// POST -> action: "retry" | "send_test" | "sync_resend" | "send_reply"
+// POST -> action: "retry" | "send_test" | "sync_resend" | "send_reply" | "broadcast" | "check_delivery"
 
 import { parseJsonBody, requireAdmin } from '../_lib/auth.js';
-import { getEmailLogById, listEmailLogs, logEmail, updateMessage } from '../_lib/db.js';
-import { buildAdminReplyEmailHtml, buildTestEmailHtml, CLUB, dispatchEmail, getMailConfig, RESEND_ENDPOINT } from '../_lib/mailer.js';
+import { getEmailLogById, listEmailLogs, listMembers, listMessages, logEmail, updateMessage } from '../_lib/db.js';
+import {
+  appendToHostingerSent,
+  buildAdminReplyEmailHtml,
+  buildTestEmailHtml,
+  CLUB,
+  dispatchBatchEmails,
+  dispatchEmail,
+  getMailConfig,
+  RESEND_ENDPOINT
+} from '../_lib/mailer.js';
 import { syncHistoricalResendData } from '../_lib/resend-sync.js';
+
+const SYSTEM_EXCLUDE = new Set([
+  'delivered@resend.dev',
+  'contact@dwaynejohnsonofficial.com',
+  'fanclub@dwaynejohnsonofficial.com',
+  'unknown@dwaynejohnsonofficial.com'
+]);
 
 export default async function handler(req, res) {
   const session = requireAdmin(req, res);
@@ -98,12 +114,17 @@ export default async function handler(req, res) {
         const memberCode = String(body.memberCode || '').trim().slice(0, 40);
         const timestamp = new Date().toISOString();
         const cfg = getMailConfig();
+        const replySender = String(process.env.IMAP_USER || cfg.inbox || 'contact@dwaynejohnsonofficial.com').trim();
+        const replyFromName = 'Dwayne Johnson Official';
         const html = buildAdminReplyEmailHtml({ recipientName, memberCode, subject, message, timestamp });
         const result = await dispatchEmail({
           to: recipient,
-          replyTo: cfg.inbox,
+          fromEmail: replySender,
+          fromName: replyFromName,
+          replyTo: replySender,
           subject,
-          html
+          html,
+          entityRefId: `reply-${Date.now()}`
         });
 
         const saved = await logEmail({
@@ -114,12 +135,29 @@ export default async function handler(req, res) {
           error_message: result.error || '',
           provider: result.provider,
           provider_message_id: result.messageId || '',
-          retry_payload: { to: recipient, replyTo: cfg.inbox, subject, html, email_type: 'admin_reply' }
+          retry_payload: {
+            to: recipient,
+            fromEmail: replySender,
+            fromName: replyFromName,
+            replyTo: replySender,
+            subject,
+            html,
+            email_type: 'admin_reply'
+          }
         });
 
         if (!result.ok) {
           return res.status(502).json({ ok: false, error: result.error || 'Reply email delivery failed.', log: saved });
         }
+
+        // Save an exact copy into Hostinger's Sent Mail folder (INBOX.Sent) so it appears in Sent Mail everywhere
+        const sentCopy = await appendToHostingerSent({
+          fromHeader: `${replyFromName} <${replySender}>`,
+          to: recipient,
+          replyTo: replySender,
+          subject,
+          html
+        });
 
         if (body.messageId) {
           await updateMessage(body.messageId, { read_status: true }).catch(() => {});
@@ -127,8 +165,122 @@ export default async function handler(req, res) {
 
         return res.status(200).json({
           ok: true,
-          message: `Reply sent to ${recipient} via ${result.provider}.`,
+          savedToSent: Boolean(sentCopy.ok),
+          sentFolder: sentCopy.folder || 'INBOX.Sent',
+          from: replySender,
+          message: `Reply sent to ${recipient} from ${replySender}${sentCopy.ok ? ' & saved to Sent Mail' : ''}.`,
           log: saved
+        });
+      }
+
+      if (body.action === 'broadcast') {
+        const audience = String(body.audience || 'all').toLowerCase(); // 'members' | 'all'
+        const subject = String(body.subject || '').trim().slice(0, 200);
+        const message = String(body.message || '').trim().slice(0, 6000);
+        if (!subject) {
+          return res.status(400).json({ ok: false, error: 'Please enter a subject for your message.' });
+        }
+        if (!message) {
+          return res.status(400).json({ ok: false, error: 'Please write a message to send.' });
+        }
+
+        const cfg = getMailConfig();
+        const replySender = String(process.env.IMAP_USER || cfg.inbox || 'contact@dwaynejohnsonofficial.com').trim();
+        const replyFromName = 'Dwayne Johnson Official';
+        const timestamp = new Date().toISOString();
+
+        const [membersRes, messagesRes] = await Promise.all([
+          listMembers({ all: true }),
+          audience === 'all' ? listMessages({ filter: 'all' }) : Promise.resolve({ messages: [] })
+        ]);
+
+        const recipientsMap = new Map();
+        for (const m of (membersRes.members || [])) {
+          if (m.status === 'spam') continue;
+          const em = String(m.email || '').trim();
+          const key = em.toLowerCase();
+          if (!em || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em) || SYSTEM_EXCLUDE.has(key)) continue;
+          if (!recipientsMap.has(key)) {
+            recipientsMap.set(key, { email: em, name: m.full_name || 'Member', code: m.member_code || '' });
+          }
+        }
+        if (audience === 'all') {
+          for (const msg of (messagesRes.messages || [])) {
+            const em = String(msg.email || '').trim();
+            const key = em.toLowerCase();
+            if (!em || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em) || SYSTEM_EXCLUDE.has(key)) continue;
+            if (!recipientsMap.has(key)) {
+              recipientsMap.set(key, { email: em, name: msg.name || 'Friend', code: msg.application_id || '' });
+            }
+          }
+        }
+
+        const targets = [...recipientsMap.values()];
+        if (!targets.length) {
+          return res.status(400).json({ ok: false, error: 'No valid recipients found for this audience.' });
+        }
+
+        const batchItems = targets.map((t, idx) => ({
+          to: t.email,
+          fromEmail: replySender,
+          fromName: replyFromName,
+          replyTo: replySender,
+          subject,
+          html: buildAdminReplyEmailHtml({
+            recipientName: t.name,
+            memberCode: t.code,
+            subject,
+            message,
+            timestamp
+          }),
+          entityRefId: `broadcast-${Date.now()}-${idx}`
+        }));
+
+        const results = await dispatchBatchEmails(batchItems);
+        const sentCount = results.filter(r => r.ok).length;
+        const failedCount = results.length - sentCount;
+
+        // Log deliveries into email_logs (in parallel batches of 20)
+        for (let i = 0; i < results.length; i += 20) {
+          await Promise.all(
+            results.slice(i, i + 20).map(r =>
+              logEmail({
+                recipient_email: r.to,
+                email_type: 'broadcast',
+                subject,
+                status: r.ok ? 'sent' : 'failed',
+                error_message: r.error || '',
+                provider: r.provider || 'resend',
+                provider_message_id: r.id || ''
+              }).catch(() => {})
+            )
+          );
+        }
+
+        // Append a summary record copy to Hostinger Sent Mail (INBOX.Sent)
+        const summaryHtml = buildAdminReplyEmailHtml({
+          recipientName: `All Signups (${sentCount} recipients)`,
+          memberCode: '',
+          subject,
+          message: `[Broadcast sent to ${sentCount} unique signups (${audience === 'all' ? 'Fan Club Members + Fan Letters' : 'Fan Club Members Only'})]\n\n${message}`,
+          timestamp
+        });
+        const sentCopy = await appendToHostingerSent({
+          fromHeader: `${replyFromName} <${replySender}>`,
+          to: `${sentCount} Fan Club Recipients <${replySender}>`,
+          replyTo: replySender,
+          subject: `[Broadcast · ${sentCount} fans] ${subject}`,
+          html: summaryHtml
+        });
+
+        return res.status(200).json({
+          ok: true,
+          sentCount,
+          failedCount,
+          totalRecipients: targets.length,
+          savedToSent: Boolean(sentCopy.ok),
+          from: replySender,
+          message: `Broadcast sent from ${replySender} to ${sentCount} of ${targets.length} signups${sentCopy.ok ? ' & saved to Sent Mail' : ''}.`
         });
       }
 
@@ -178,6 +330,8 @@ export default async function handler(req, res) {
         const result = await dispatchEmail({
           to: payload.to,
           cc: payload.cc,
+          fromEmail: payload.fromEmail,
+          fromName: payload.fromName,
           replyTo: payload.replyTo,
           subject: payload.subject || logRow.subject,
           html: payload.html

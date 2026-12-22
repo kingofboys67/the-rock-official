@@ -316,6 +316,7 @@
                   <button type="button" class="pill-btn active" data-ifilter="real">Fan &amp; Real</button>
                   <button type="button" class="pill-btn" data-ifilter="signups">Signups</button>
                   <button type="button" class="pill-btn" data-ifilter="letters">Letters</button>
+                  <button type="button" class="pill-btn" data-ifilter="sent">📤 Sent Mail</button>
                   <button type="button" class="pill-btn" data-ifilter="all">All</button>
                 </div>
                 <button type="button" class="btn sm primary" id="refreshImapBtn">↻ Refresh Inbox</button>
@@ -330,7 +331,7 @@
                 <thead>
                   <tr>
                     <th>Status</th>
-                    <th>From / Fan Email</th>
+                    <th id="imapFromColHeader">From / Fan Email</th>
                     <th>Subject</th>
                     <th>Date</th>
                   </tr>
@@ -407,6 +408,31 @@
               <p class="cell-sub" id="testEmailStatus" style="margin-top:10px"></p>
             </article>
           </div>
+
+          <article class="card" style="margin-bottom:18px">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">📢 Message Everybody Who Signed Up</h2>
+                <p class="card-sub">Sends individually from <strong>contact@dwaynejohnsonofficial.com</strong> (private To: each person) &amp; saves a copy to Sent Mail</p>
+              </div>
+            </div>
+            <form id="broadcastForm" style="display:flex;flex-direction:column;gap:12px">
+              <div class="toolbar" style="margin-bottom:0">
+                <select id="broadcastAudience" aria-label="Broadcast audience">
+                  <option value="all">All Signups (Fan Club Members + Fan Letters)</option>
+                  <option value="members">Fan Club Members Only</option>
+                </select>
+                <input type="text" id="broadcastSubject" maxlength="200" placeholder="Email subject (e.g. Official Update from Dwayne Johnson Fan Club)" required style="flex:1;min-width:220px">
+              </div>
+              <div class="field">
+                <textarea id="broadcastMessage" rows="4" maxlength="6000" placeholder="Write the message you want every signed-up fan to receive…" required></textarea>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <span id="broadcastStatus" class="reply-status"></span>
+                <button type="submit" class="btn primary sm" id="broadcastSendBtn">📢 Send to All Signups →</button>
+              </div>
+            </form>
+          </article>
 
           <article class="card">
             <div class="card-head">
@@ -609,7 +635,7 @@
       <form id="inquiryReplyForm" class="reply-box">
         <div class="reply-box-head">
           <strong>✉ Send Direct Email Reply</strong>
-          <span class="cell-sub">Replies go from fanclub@dwaynejohnsonofficial.com</span>
+          <span class="cell-sub">Sends from contact@dwaynejohnsonofficial.com &amp; saves to Sent Mail</span>
         </div>
         <div class="field">
           <label for="inquiryReplySubject">Reply Subject</label>

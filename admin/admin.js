@@ -612,9 +612,22 @@
       $('#imapPrevBtn').disabled = curPage <= 1;
       $('#imapNextBtn').disabled = curPage >= totalPages;
 
+      const isSentView = state.imapQuery.filter === 'sent';
+      const colHead = $('#imapFromColHeader');
+      if (colHead) colHead.textContent = isSentView ? 'To (Recipient)' : 'From / Fan Email';
+
       const list = data.emails || [];
       tbody.innerHTML = list.length
         ? list.map(e => {
+          if (isSentView || e.isSent) {
+            return `
+            <tr class="clickable imap-row" data-imap-uid="${esc(e.uid)}" data-imap-folder="${esc(e.folder || 'INBOX.Sent')}">
+              <td><span class="badge sent">📤 Sent</span></td>
+              <td style="max-width:260px;word-break:break-word"><strong>${esc(e.to || '—')}</strong><div class="cell-sub">From: ${esc(e.from)}</div></td>
+              <td>${esc(e.subject)}</td>
+              <td style="white-space:nowrap">${esc(formatTime(e.date))}</td>
+            </tr>`;
+          }
           const replySub = e.replyTo && e.replyTo.toLowerCase() !== e.from.toLowerCase()
             ? `<div class="cell-sub" style="color:var(--lime)">Fan: ${esc(e.replyTo)}</div>`
             : '';
@@ -627,7 +640,7 @@
             <td style="white-space:nowrap">${esc(formatTime(e.date))}</td>
           </tr>`;
         }).join('')
-        : `<tr><td colspan="4" class="cell-sub">${data.configured ? 'No emails match this filter in your Hostinger mailbox.' : 'Configure IMAP_* env vars in Vercel to view incoming Hostinger emails here.'}</td></tr>`;
+        : `<tr><td colspan="4" class="cell-sub">${data.configured ? (isSentView ? 'No sent emails in INBOX.Sent yet — replies sent from /admin will appear here automatically.' : 'No emails match this filter in your Hostinger mailbox.') : 'Configure IMAP_* env vars in Vercel to view incoming Hostinger emails here.'}</td></tr>`;
     } catch (err) {
       notice.textContent = err.message || 'Could not load Hostinger IMAP inbox.';
       notice.hidden = false;
@@ -1155,6 +1168,45 @@
   $('#emailSearch').addEventListener('input', e => {
     clearTimeout(emTimer);
     emTimer = setTimeout(() => { state.emailFilter.search = e.target.value.trim(); loadEmails(); }, 240);
+  });
+
+  $('#broadcastForm')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const audience = $('#broadcastAudience').value;
+    const subject = $('#broadcastSubject').value.trim();
+    const message = $('#broadcastMessage').value.trim();
+    const st = $('#broadcastStatus');
+    const btn = $('#broadcastSendBtn');
+    if (!subject || !message) {
+      st.textContent = 'Please enter both a subject and a message.';
+      st.style.color = 'var(--bad)';
+      return;
+    }
+    const audLabel = audience === 'all' ? 'ALL signups (Fan Club Members + Fan Letters)' : 'all Fan Club Members';
+    if (!confirm(`Send this email from contact@dwaynejohnsonofficial.com to ${audLabel}?`)) return;
+
+    btn.disabled = true;
+    btn.textContent = 'Sending to all…';
+    st.textContent = '';
+    try {
+      const res = await api('/api/admin/emails', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'broadcast', audience, subject, message })
+      });
+      st.textContent = `✓ ${res.message}`;
+      st.style.color = 'var(--good)';
+      $('#broadcastSubject').value = '';
+      $('#broadcastMessage').value = '';
+      toast(res.message);
+      await loadEmails();
+    } catch (err) {
+      st.textContent = `✕ ${err.message}`;
+      st.style.color = 'var(--bad)';
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '📢 Send to All Signups →';
+    }
   });
 
   $('#testEmailForm').addEventListener('submit', async e => {

@@ -211,43 +211,39 @@ export function buildApplicantCanvaEmailHtml({ applicationId, fullName, firstNam
 </html>`;
 }
 
-export function buildAdminReplyEmailHtml({ recipientName, memberCode, subject, message, timestamp }) {
-  const firstName = String(recipientName || 'Friend').trim().split(/\s+/)[0] || 'Friend';
-  const url = getSiteUrl() || 'https://dwaynejohnsonofficial.com';
+export function buildAdminReplyEmailText({ recipientName, memberCode, message }) {
+  const firstName = String(recipientName || '').trim().split(/\s+/)[0] || '';
+  const greeting = firstName ? `Hi ${firstName},` : 'Hello,';
+  const refLine = memberCode ? `\nRef: #${memberCode}` : '';
+  return `${greeting}\n\n${String(message || '').trim()}\n\nBest regards,\nDwayne Johnson Official Team\ncontact@dwaynejohnsonofficial.com\nhttps://dwaynejohnsonofficial.com${refLine}`;
+}
+
+export function buildAdminReplyEmailHtml({ recipientName, memberCode, subject, message }) {
+  const firstName = String(recipientName || '').trim().split(/\s+/)[0] || '';
+  const greeting = firstName ? `Hi ${escapeHtml(firstName)},` : 'Hello,';
+  const paragraphs = String(message || '')
+    .trim()
+    .split(/\r?\n\r?\n+/)
+    .map(p => `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.65;color:#1f2328;">${escapeHtml(p).replace(/\r?\n/g, '<br>')}</p>`)
+    .join('');
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${escapeHtml(subject || CLUB)}</title>
+  <title>${escapeHtml(subject || 'Dwayne Johnson Official')}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#F7F7F2;font-family:'Helvetica Neue',Arial,sans-serif;color:#141612;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F7F7F2;padding:32px 16px;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#141612;border-radius:20px;overflow:hidden;border:1px solid #2A2D24;">
-        <tr><td style="height:8px;background-color:#D4FF00;font-size:0;line-height:0;">&nbsp;</td></tr>
-        <tr><td style="padding:30px 32px 14px 32px;">
-          <span style="display:inline-block;padding:6px 12px;background-color:#D4FF00;color:#141612;font-size:10px;font-weight:900;letter-spacing:0.16em;text-transform:uppercase;border-radius:999px;">THE ROCK · FAN CLUB OFFICIAL</span>
-          <h1 style="margin:20px 0 6px 0;font-size:26px;line-height:1.15;font-weight:900;letter-spacing:-0.02em;color:#F7F7F2;">
-            Hi <span style="color:#D4FF00;">${escapeHtml(firstName)}</span>,
-          </h1>
-          ${memberCode ? `<div style="font-size:12px;color:#8E947E;letter-spacing:0.06em;">Member Reference: <strong style="color:#D4FF00;">#${escapeHtml(memberCode)}</strong></div>` : ''}
-        </td></tr>
-        <tr><td style="padding:10px 32px 24px 32px;">
-          <div style="padding:20px 22px;background-color:#1B1E17;border:1px solid #2A2D24;border-left:4px solid #D4FF00;border-radius:12px;font-size:15px;line-height:1.68;color:#F7F7F2;white-space:pre-wrap;">${escapeHtml(message)}</div>
-        </td></tr>
-        <tr><td style="padding:0 32px 24px 32px;font-size:13px;color:#C8CCBA;">
-          You can reply directly to this email if you need anything else.
-          <div style="margin-top:16px;">
-            <a href="${url}" style="display:inline-block;padding:11px 22px;background-color:#D4FF00;color:#141612;font-size:12px;font-weight:900;letter-spacing:0.1em;text-transform:uppercase;text-decoration:none;border-radius:999px;">Visit dwaynejohnsonofficial.com →</a>
-          </div>
-        </td></tr>
-        <tr><td style="padding:18px 32px;font-size:12px;line-height:1.5;color:#8E947E;border-top:1px solid #262920;">
-          ${DISCLAIMER}${timestamp ? ` · Sent ${escapeHtml(timestamp)}` : ''}
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
+<body style="margin:0;padding:24px 16px;background-color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;color:#1f2328;">
+  <div style="max-width:600px;margin:0 auto;">
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#1f2328;">${greeting}</p>
+    ${paragraphs}
+    <div style="margin-top:24px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:14px;line-height:1.6;color:#4b5563;">
+      <div style="font-weight:600;color:#1f2328;">Dwayne Johnson Official Team</div>
+      <div>contact@dwaynejohnsonofficial.com</div>
+      <div><a href="https://dwaynejohnsonofficial.com" style="color:#1f2328;text-decoration:underline;">dwaynejohnsonofficial.com</a>${memberCode ? ` · Ref #${escapeHtml(memberCode)}` : ''}</div>
+    </div>
+  </div>
 </body>
 </html>`;
 }

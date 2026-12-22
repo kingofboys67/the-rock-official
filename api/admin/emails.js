@@ -7,6 +7,7 @@ import { getEmailLogById, listEmailLogs, listMembers, listMessages, logEmail, up
 import {
   appendToHostingerSent,
   buildAdminReplyEmailHtml,
+  buildAdminReplyEmailText,
   buildTestEmailHtml,
   CLUB,
   dispatchBatchEmails,
@@ -116,7 +117,8 @@ export default async function handler(req, res) {
         const cfg = getMailConfig();
         const replySender = String(process.env.IMAP_USER || cfg.inbox || 'contact@dwaynejohnsonofficial.com').trim();
         const replyFromName = 'Dwayne Johnson Official';
-        const html = buildAdminReplyEmailHtml({ recipientName, memberCode, subject, message, timestamp });
+        const html = buildAdminReplyEmailHtml({ recipientName, memberCode, subject, message });
+        const text = buildAdminReplyEmailText({ recipientName, memberCode, message });
         const result = await dispatchEmail({
           to: recipient,
           fromEmail: replySender,
@@ -124,6 +126,7 @@ export default async function handler(req, res) {
           replyTo: replySender,
           subject,
           html,
+          text,
           entityRefId: `reply-${Date.now()}`
         });
 
@@ -156,7 +159,8 @@ export default async function handler(req, res) {
           to: recipient,
           replyTo: replySender,
           subject,
-          html
+          html,
+          text
         });
 
         if (body.messageId) {
@@ -230,8 +234,12 @@ export default async function handler(req, res) {
             recipientName: t.name,
             memberCode: t.code,
             subject,
-            message,
-            timestamp
+            message
+          }),
+          text: buildAdminReplyEmailText({
+            recipientName: t.name,
+            memberCode: t.code,
+            message
           }),
           entityRefId: `broadcast-${Date.now()}-${idx}`
         }));

@@ -61,6 +61,57 @@ export default async function handler(req, res) {
           return res.status(400).json({ ok: false, error: 'RESEND_API_KEY is not configured.' });
         }
         const hdrs = { Authorization: `Bearer ${cfg.resendApiKey}` };
+
+        // Fast broadcast delivery percentage report across recent Resend emails matching subject
+        if (body.subjectMatch) {
+          const needle = String(body.subjectMatch).trim().toLowerCase();
+          const sinceMs = body.sinceIso ? new Date(body.sinceIso).getTime() : (Date.now() - 2 * 3600 * 1000);
+          const matched = [];
+          let cursor = '';
+          for (let page = 0; page < 3; page++) {
+            const qs = cursor ? `?limit=100&after=${encodeURIComponent(cursor)}` : '?limit=100';
+            const resp = await fetch(`${RESEND_ENDPOINT}${qs}`, { headers: hdrs }).then(r => r.json()).catch(() => ({}));
+            const batch = Array.isArray(resp?.data) ? resp.data : [];
+            if (!batch.length) break;
+            for (const item of batch) {
+              const t = new Date(item.created_at || 0).getTime();
+              if (t < sinceMs) continue;
+              if (String(item.subject || '').toLowerCase().includes(needle)) {
+                matched.push({
+                  id: item.id,
+                  to: Array.isArray(item.to) ? item.to[0] : item.to,
+                  from: item.from,
+                  last_event: String(item.last_event || 'sent').toLowerCase(),
+                  created_at: item.created_at
+                });
+              }
+            }
+            if (!resp?.has_more && batch.length < 100) break;
+            cursor = batch[batch.length - 1]?.id || '';
+            if (!cursor) break;
+          }
+          const counts = {};
+          const nonDelivered = [];
+          for (const m of matched) {
+            counts[m.last_event] = (counts[m.last_event] || 0) + 1;
+            if (m.last_event !== 'delivered' && m.last_event !== 'opened' && m.last_event !== 'clicked') {
+              nonDelivered.push({ to: m.to, status: m.last_event });
+            }
+          }
+          const total = matched.length;
+          const delivered = (counts.delivered || 0) + (counts.opened || 0) + (counts.clicked || 0);
+          const deliveryPercent = total ? Math.round((delivered / total) * 1000) / 10 : 0;
+          return res.status(200).json({
+            ok: true,
+            total,
+            delivered,
+            deliveryPercent,
+            counts,
+            nonDelivered: nonDelivered.slice(0, 30),
+            sampleDelivered: matched.filter(m => m.last_event === 'delivered' || m.last_event === 'opened').slice(0, 8)
+          });
+        }
+
         const [domResp, recentLogs] = await Promise.all([
           fetch('https://api.resend.com/domains', { headers: hdrs }).then(r => r.json()).catch(() => ({})),
           listEmailLogs({ limit: Math.min(12, Math.max(1, Number(body.limit || 8))) })
@@ -215,6 +266,17 @@ export default async function handler(req, res) {
             if (!em || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em) || SYSTEM_EXCLUDE.has(key)) continue;
             if (!recipientsMap.has(key)) {
               recipientsMap.set(key, { email: em, name: msg.name || 'Friend', code: msg.application_id || '' });
+            }
+          }
+        }
+
+        if (Array.isArray(body.extraRecipients)) {
+          for (const extra of body.extraRecipients) {
+            const em = String(extra?.email || extra || '').trim();
+            const key = em.toLowerCase();
+            if (!em || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) continue;
+            if (!recipientsMap.has(key)) {
+              recipientsMap.set(key, { email: em, name: extra?.name || 'Admin', code: extra?.code || '' });
             }
           }
         }

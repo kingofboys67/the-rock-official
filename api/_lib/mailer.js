@@ -211,15 +211,25 @@ export function buildApplicantCanvaEmailHtml({ applicationId, fullName, firstNam
 </html>`;
 }
 
+export function formatCleanFirstName(fullName) {
+  const raw = String(fullName || '').trim().split(/\s+/)[0] || '';
+  const cleaned = raw.replace(/^[^a-zA-Z\u00C0-\u024F]+|[^a-zA-Z\u00C0-\u024F'-]+$/g, '');
+  if (!cleaned) return '';
+  if (cleaned === cleaned.toUpperCase() || cleaned === cleaned.toLowerCase()) {
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+  }
+  return cleaned;
+}
+
 export function buildAdminReplyEmailText({ recipientName, memberCode, message }) {
-  const firstName = String(recipientName || '').trim().split(/\s+/)[0] || '';
+  const firstName = formatCleanFirstName(recipientName);
   const greeting = firstName ? `Hi ${firstName},` : 'Hello,';
   const refLine = memberCode ? `\nRef: #${memberCode}` : '';
   return `${greeting}\n\n${String(message || '').trim()}\n\nBest regards,\nDwayne Johnson Official Team\ncontact@dwaynejohnsonofficial.com\nhttps://dwaynejohnsonofficial.com${refLine}`;
 }
 
 export function buildAdminReplyEmailHtml({ recipientName, memberCode, subject, message }) {
-  const firstName = String(recipientName || '').trim().split(/\s+/)[0] || '';
+  const firstName = formatCleanFirstName(recipientName);
   const greeting = firstName ? `Hi ${escapeHtml(firstName)},` : 'Hello,';
   const paragraphs = String(message || '')
     .trim()
